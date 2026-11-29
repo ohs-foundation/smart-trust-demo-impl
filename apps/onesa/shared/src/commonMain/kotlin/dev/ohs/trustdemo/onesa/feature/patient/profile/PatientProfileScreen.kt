@@ -35,10 +35,12 @@ import dev.ohs.player.client.registry.layoutRenderer
 import dev.ohs.player.client.renderer.RenderOptions
 import dev.ohs.trustdemo.onesa.auth.AppRole
 import dev.ohs.trustdemo.onesa.auth.SessionRepository
+import dev.ohs.trustdemo.onesa.data.registration.RegistrationSummary
 import dev.ohs.trustdemo.onesa.data.repository.PatientContext
 import dev.ohs.trustdemo.onesa.data.schedule.BookedVisit
 import dev.ohs.trustdemo.onesa.data.verification.shortDoseName
 import dev.ohs.trustdemo.onesa.feature.home.RoleTopBar
+import dev.ohs.trustdemo.onesa.feature.questionnaire.RegistrationSavedNotice
 import dev.ohs.trustdemo.onesa.feature.role.ScreenAction
 import dev.ohs.trustdemo.onesa.feature.role.actions
 import dev.ohs.trustdemo.onesa.generated.resources.Res
@@ -117,7 +119,8 @@ enum class ProfileTab {
 /**
  * A patient's profile (1-14): the banner, the tabs and, beside them, the next doses and the booked
  * visit. A clinician records a dose from the Doses tab, on its own screen (1-16). [showHeader] is
- * false where Home's header already shows; [onOpenPatient] opens a household member.
+ * false where Home's header already shows; [onOpenPatient] opens a household member; [saved] is the
+ * registration that opened it, if any.
  */
 @Composable
 fun PatientProfileScreen(
@@ -128,6 +131,7 @@ fun PatientProfileScreen(
   showHeader: Boolean = true,
   onOpenPatient: (String) -> Unit = {},
 ) {
+  saved: RegistrationSummary? = null,
   val viewModel =
     koinViewModel<PatientProfileViewModel>(key = patientId) { parametersOf(patientId) }
   val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -186,6 +190,7 @@ fun PatientProfileScreen(
       },
     recordedStale = recordedStale,
     schedule = { PatientScheduleTab(patientId) },
+    saved = saved,
     referrals = { PatientReferralsTab(patientId) },
     household = { PatientHouseholdTab(s.context?.groupId, onOpenPatient) },
   )
@@ -201,6 +206,7 @@ fun PatientProfileContent(
   actions: List<Action>,
   recordedStale: Boolean = false,
   schedule: @Composable () -> Unit = {},
+  saved: RegistrationSummary? = null,
   referrals: @Composable () -> Unit = {},
   household: @Composable () -> Unit = {},
 ) {
@@ -242,6 +248,7 @@ fun PatientProfileContent(
   ) {
     PillTabs(tabs.map { stringResource(it) }, tab.ordinal, { onTab(ProfileTab.entries[it]) })
     if (recordedStale) NoteLine(stringResource(Res.string.list_stale))
+    saved?.let { RegistrationSavedNotice(it) }
     when (tab) {
       ProfileTab.Overview -> Overview(state)
       ProfileTab.Doses -> Doses(state)

@@ -23,11 +23,13 @@ sealed interface QuestionnaireHostUiState {
 
   data class Ready(val questionnaireJson: String, val title: String?) : QuestionnaireHostUiState
 
+  /** S3; [saving] once the CHW confirmed, until the registration is in. */
   data class Reviewing(
     val questionnaireJson: String,
     val title: String?,
     val response: QuestionnaireResponse,
     val review: NewbornReview,
+    val saving: Boolean = false,
   ) : QuestionnaireHostUiState {
     val urgent: Boolean
       get() = review.review.referral?.priority == NewbornRegistration.URGENT

@@ -203,7 +203,6 @@
     <string name="scan_error_already_read">That card was already read.</string>
     <string name="scan_error_camera">The camera could not read it. Try again or paste the text.</string>
     <string name="registration_referred">Referred to %1$s to verify the cards.</string>
-    <string name="registration_done">Done</string>
     <string name="registration_form_subtitle">SDC form • %1$s</string>
     <string name="registration_continue">Continue to Review &amp; Referral</string>
     <string name="registration_reported_title">Newborn Reported at Home Visit:</string>

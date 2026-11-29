@@ -211,12 +211,14 @@ object NewbornRegistration {
 
   /** What S3 tells the CHW: the child, each dose as reported, and the referral's recipient. */
   fun summary(
+    patientId: String,
     response: QuestionnaireResponse,
     cards: List<ScannedCard>,
     referredTo: String?,
   ): RegistrationSummary {
     val answers = response.toJson().answers()
     return RegistrationSummary(
+      patientId = patientId,
       childName =
         "${answers.required(RegistrationItems.GIVEN)} ${answers.required(RegistrationItems.FAMILY)}",
       birthDate = answers.required(RegistrationItems.BIRTH_DATE),

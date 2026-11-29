@@ -18,6 +18,7 @@ package dev.ohs.trustdemo.onesa.feature.questionnaire
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
@@ -36,6 +37,7 @@ import dev.ohs.fhir.datacapture.QuestionnaireConfig
 import dev.ohs.fhir.datacapture.QuestionnaireItemViewFactoryMatcher
 import dev.ohs.fhir.datacapture.QuestionnaireItemViewFactoryMatchersProvider
 import dev.ohs.trustdemo.onesa.auth.AppRole
+import dev.ohs.trustdemo.onesa.data.registration.RegistrationSummary
 import dev.ohs.trustdemo.onesa.feature.home.RoleTopBar
 import dev.ohs.trustdemo.onesa.feature.home.rememberSyncChip
 import dev.ohs.trustdemo.onesa.generated.resources.Res
@@ -57,12 +59,14 @@ import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
 
+/** Hosts a form; a newborn's registration, once saved, goes to [onRegistered]. */
 @Composable
 fun QuestionnaireHostScreen(
   questionnaireId: String,
   patientId: String? = null,
   groupId: String? = null,
   onBack: () -> Unit,
+  onRegistered: (RegistrationSummary) -> Unit = { onBack() },
   role: AppRole? = null,
 ) {
   val launchContext =
@@ -98,7 +102,7 @@ fun QuestionnaireHostScreen(
       RegistrationReviewContent(
         review = state.review,
         topBar = { roleBar(viewModel::edit) },
-        saving = false,
+        saving = state.saving,
         onSave = viewModel::confirm,
         onUrgent = viewModel::priority,
       )
@@ -106,7 +110,10 @@ fun QuestionnaireHostScreen(
     }
     is QuestionnaireHostUiState.Submitted ->
       state.result.registration?.let { summary ->
-        RegistrationSavedContent(summary, topBar = { roleBar(onBack) }, onDone = onBack)
+        LaunchedEffect(summary) { onRegistered(summary) }
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+          CircularProgressIndicator()
+        }
         return
       }
     else -> Unit

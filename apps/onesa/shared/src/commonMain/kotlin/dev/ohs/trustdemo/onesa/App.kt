@@ -26,6 +26,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -40,6 +41,7 @@ import dev.ohs.trustdemo.onesa.auth.AuthViewModel
 import dev.ohs.trustdemo.onesa.auth.Permission
 import dev.ohs.trustdemo.onesa.auth.can
 import dev.ohs.trustdemo.onesa.auth.rememberAuthorizationLauncher
+import dev.ohs.trustdemo.onesa.data.registration.RegistrationSummary
 import dev.ohs.trustdemo.onesa.data.sharing.ShareService
 import dev.ohs.trustdemo.onesa.feature.group.profile.GroupProfileScreen
 import dev.ohs.trustdemo.onesa.feature.home.HomeScreen
@@ -64,6 +66,7 @@ import dev.ohs.trustdemo.onesa.ui.theme.OnesaTheme
 import dev.ohs.trustdemo.onesa.ui.theme.brand
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
+import kotlinx.serialization.json.Json
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
 
@@ -202,7 +205,7 @@ private fun SignedInApp(subject: String, userName: String, role: AppRole, onSign
         }
 
         composable(
-          route = "questionnaireHost/{questionnaireId}?patientId={patientId}&groupId={groupId}",
+          route = QUESTIONNAIRE_ROUTE,
           arguments =
             listOf(
               navArgument("questionnaireId") { type = NavType.StringType },
@@ -228,6 +231,7 @@ private fun SignedInApp(subject: String, userName: String, role: AppRole, onSign
               patientId = patientId,
               groupId = groupId,
               onBack = { navController.popBackStack() },
+              onRegistered = navController::openRegistered,
               role = role,
             )
           }
@@ -366,6 +370,7 @@ private fun SignedInApp(subject: String, userName: String, role: AppRole, onSign
                 )
               },
               onOpenPatient = { id -> navController.navigate("patientProfile/$id") },
+              saved = back.registered(),
             )
           }
         }
@@ -378,6 +383,27 @@ private fun SignedInApp(subject: String, userName: String, role: AppRole, onSign
 internal fun NavController.backToHome() {
   popBackStack("home", inclusive = false)
 }
+
+/** Opens the registered child's profile in place of the form, with what was saved. */
+internal fun NavController.openRegistered(summary: RegistrationSummary) {
+  navigate("patientProfile/${summary.patientId}") {
+    popUpTo(QUESTIONNAIRE_ROUTE) { inclusive = true }
+  }
+  currentBackStackEntry
+    ?.savedStateHandle
+    ?.set(REGISTERED, Json.encodeToString(RegistrationSummary.serializer(), summary))
+}
+
+/** The registration [openRegistered] opened this profile with, if it did. */
+internal fun NavBackStackEntry.registered(): RegistrationSummary? =
+  savedStateHandle.get<String>(REGISTERED)?.let {
+    Json.decodeFromString(RegistrationSummary.serializer(), it)
+  }
+
+internal const val QUESTIONNAIRE_ROUTE =
+  "questionnaireHost/{questionnaireId}?patientId={patientId}&groupId={groupId}"
+
+private const val REGISTERED = "registered"
 
 /** The permission that opens a form; a form the app does not know opens for no one. */
 private fun questionnairePermission(questionnaireId: String): Permission? =

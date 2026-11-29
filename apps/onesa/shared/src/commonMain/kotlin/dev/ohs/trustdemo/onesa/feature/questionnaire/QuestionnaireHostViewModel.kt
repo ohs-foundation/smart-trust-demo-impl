@@ -94,7 +94,7 @@ class QuestionnaireHostViewModel(
   /** The CHW marks the referral urgent or routine; the review is read back again. */
   fun priority(urgent: Boolean) {
     val reviewing = _uiState.value as? QuestionnaireHostUiState.Reviewing ?: return
-    if (reviewing.urgent == urgent) return
+    if (reviewing.saving || reviewing.urgent == urgent) return
     viewModelScope.launch {
       runCatching {
           questionnaireService.reviewNewborn(
@@ -114,27 +114,28 @@ class QuestionnaireHostViewModel(
     }
   }
 
-  /** Sends the registration under review. */
+  /** Sends the registration under review; the review stays on screen until it is in. */
   fun confirm() {
     val reviewing = _uiState.value as? QuestionnaireHostUiState.Reviewing ?: return
-    submit(reviewing.response, reviewing.questionnaireJson, reviewing.title, reviewing.urgent)
+    if (reviewing.saving) return
+    _uiState.value = reviewing.copy(saving = true)
+    send(reviewing.response, reviewing.urgent)
   }
 
-  /** Goes back from the review to the form, its answers kept. */
+  /** Goes back from the review to the form, its answers kept; not once it is being saved. */
   fun edit() {
     val reviewing = _uiState.value as? QuestionnaireHostUiState.Reviewing ?: return
+    if (reviewing.saving) return
     _uiState.value = QuestionnaireHostUiState.Ready(reviewing.questionnaireJson, reviewing.title)
   }
 
-  private fun submit(
-    response: QuestionnaireResponse,
-    questionnaireJson: String,
-    title: String?,
-    urgent: Boolean = false,
-  ) {
-    val questionnaire = loadedQuestionnaire ?: return
+  private fun submit(response: QuestionnaireResponse, questionnaireJson: String, title: String?) {
     _uiState.value = QuestionnaireHostUiState.Submitting(questionnaireJson, title)
+    send(response)
+  }
 
+  private fun send(response: QuestionnaireResponse, urgent: Boolean = false) {
+    val questionnaire = loadedQuestionnaire ?: return
     viewModelScope.launch {
       runCatching {
           questionnaireService.submit(questionnaire, response, launchContext, submissionKey, urgent)

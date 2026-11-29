@@ -30,7 +30,6 @@ import dev.ohs.trustdemo.onesa.generated.resources.list_stale
 import dev.ohs.trustdemo.onesa.generated.resources.registration_born_abroad
 import dev.ohs.trustdemo.onesa.generated.resources.registration_born_in
 import dev.ohs.trustdemo.onesa.generated.resources.registration_child_of
-import dev.ohs.trustdemo.onesa.generated.resources.registration_done
 import dev.ohs.trustdemo.onesa.generated.resources.registration_doses_text
 import dev.ohs.trustdemo.onesa.generated.resources.registration_doses_title
 import dev.ohs.trustdemo.onesa.generated.resources.registration_field_birth_date
@@ -66,7 +65,6 @@ import dev.ohs.trustdemo.onesa.ui.OnesaIcons
 import dev.ohs.trustdemo.onesa.ui.OnesaScaffold
 import dev.ohs.trustdemo.onesa.ui.OnesaSelectField
 import dev.ohs.trustdemo.onesa.ui.PrimaryActionBar
-import dev.ohs.trustdemo.onesa.ui.RecordRow
 import dev.ohs.trustdemo.onesa.ui.SectionCard
 import dev.ohs.trustdemo.onesa.ui.Status
 import dev.ohs.trustdemo.onesa.ui.theme.Tone
@@ -222,55 +220,28 @@ fun RegistrationReviewContent(
 }
 
 /**
- * After the registration is saved: who was registered, whether it is in or waits on this phone, the
- * doses as reported, who was told.
+ * The notice on the child's profile once the registration is saved: who was registered, whether it
+ * is in or waits on this phone, and who was told.
  */
 @Composable
-fun RegistrationSavedContent(
-  summary: RegistrationSummary,
-  topBar: @Composable () -> Unit,
-  onDone: () -> Unit,
-) {
-  OnesaScaffold(
-    topBar = topBar,
-    actions = {
-      PrimaryActionBar(
-        listOf(Action(stringResource(Res.string.registration_done), onClick = onDone))
-      )
-    },
-  ) {
-    AlertCard(
-      title = stringResource(Res.string.registration_saved_title),
-      text =
-        listOfNotNull(
-            stringResource(
-              if (summary.waiting) Res.string.registration_saved_waiting
-              else Res.string.registration_saved_text,
-              summary.childName,
-              summary.birthDate,
-            ),
-            summary.referredTo?.let { stringResource(Res.string.registration_referred, it) },
-          )
-          .joinToString(" "),
-      tone = Tone.Success,
-    )
-    if (summary.listStale) {
-      AlertCard(title = null, text = stringResource(Res.string.list_stale), tone = Tone.Warning)
-    }
-    if (summary.doses.isNotEmpty()) {
-      SectionCard(
-        title = stringResource(Res.string.registration_doses_title, summary.doses.size),
-        icon = OnesaIcons.Syringe,
-      ) {
-        summary.doses.forEach {
-          RecordRow(
-            it,
-            icon = OnesaIcons.Syringe,
-            status = Status("primarySource: false", Tone.Warning),
-          )
-        }
-      }
-    }
+fun RegistrationSavedNotice(summary: RegistrationSummary) {
+  AlertCard(
+    title = stringResource(Res.string.registration_saved_title),
+    text =
+      listOfNotNull(
+          stringResource(
+            if (summary.waiting) Res.string.registration_saved_waiting
+            else Res.string.registration_saved_text,
+            summary.childName,
+            summary.birthDate,
+          ),
+          summary.referredTo?.let { stringResource(Res.string.registration_referred, it) },
+        )
+        .joinToString(" "),
+    tone = Tone.Success,
+  )
+  if (summary.listStale) {
+    AlertCard(title = null, text = stringResource(Res.string.list_stale), tone = Tone.Warning)
   }
 }
 

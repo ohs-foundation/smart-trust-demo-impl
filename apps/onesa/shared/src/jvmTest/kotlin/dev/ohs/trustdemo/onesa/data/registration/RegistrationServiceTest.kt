@@ -314,11 +314,11 @@ class RegistrationServiceTest {
       }
     )
 
-    service(local, outbox(noSignal)).register("house", form("Noy"), key = "k6")
+    val saved = service(local, outbox(noSignal)).register("house", form("Noy"), key = "k6")
 
     val members = GroupRepository(local).getGroupProfile("house").members
     assertEquals(4, members.size)
-    assertTrue(members.any { it.memberGivenName == "Noy" })
+    assertEquals(saved.patientId, members.single { it.memberGivenName == "Noy" }.memberId)
     listOf("Patient", "RelatedPerson", "Group", "QuestionnaireResponse").forEach {
       assertEquals(emptyList(), local.unsynced(it), it)
     }

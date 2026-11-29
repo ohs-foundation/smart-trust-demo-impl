@@ -29,6 +29,7 @@ import dev.ohs.trustdemo.onesa.util.idOf
 import io.ktor.http.HttpStatusCode
 import kotlin.time.Clock
 import kotlin.time.Instant
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -40,8 +41,13 @@ data class RegistrationSession(
   val organizationId: String,
 )
 
-/** What the CHW sees once the registration is in: the child, the doses noted, and who is told. */
+/**
+ * What the CHW sees once the registration is in: the child, the doses noted, and who is told.
+ * [patientId] is the child's record, which opens next.
+ */
+@Serializable
 data class RegistrationSummary(
+  val patientId: String,
   val childName: String,
   val birthDate: String,
   val doses: List<String>,
@@ -141,7 +147,12 @@ class RegistrationService(
     val synced = kept != null || succeeded(refresh)
     val clinic =
       (repository.get("Organization", current.organizationId) as? Organization)?.name?.value
-    return NewbornRegistration.summary(response, cards, clinic ?: current.organizationId)
+    return NewbornRegistration.summary(
+        request.newId("child"),
+        response,
+        cards,
+        clinic ?: current.organizationId,
+      )
       .copy(listStale = !synced, waiting = kept != null)
   }
 
