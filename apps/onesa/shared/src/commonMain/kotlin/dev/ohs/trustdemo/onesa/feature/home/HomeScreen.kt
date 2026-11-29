@@ -98,6 +98,7 @@ import dev.ohs.trustdemo.onesa.generated.resources.trust_refresh_now
 import dev.ohs.trustdemo.onesa.generated.resources.wallet_caption
 import dev.ohs.trustdemo.onesa.generated.resources.wallet_share
 import dev.ohs.trustdemo.onesa.generated.resources.wallet_shared_links
+import dev.ohs.trustdemo.onesa.generated.resources.wallet_view_only
 import dev.ohs.trustdemo.onesa.ui.Action
 import dev.ohs.trustdemo.onesa.ui.BackHandler
 import dev.ohs.trustdemo.onesa.ui.OnesaIcons
@@ -447,13 +448,15 @@ private fun inbox(enabled: Boolean): List<Referral>? {
 private fun walletActions(onShare: () -> Unit, onSharedLinks: () -> Unit): List<Action> {
   val viewModel: WalletViewModel = koinViewModel()
   val members by viewModel.members.collectAsStateWithLifecycle()
+  val canShare by viewModel.canShare.collectAsStateWithLifecycle()
   val count = members.orEmpty().count { it.name != null }
   return listOf(
     Action(
       stringResource(Res.string.wallet_share, count),
       onClick = onShare,
       icon = OnesaIcons.Qr,
-      enabled = count > 0,
+      enabled = count > 0 && canShare,
+      reason = stringResource(Res.string.wallet_view_only).takeIf { !canShare },
     ),
     Action(stringResource(Res.string.wallet_shared_links), onClick = onSharedLinks, primary = false),
   )

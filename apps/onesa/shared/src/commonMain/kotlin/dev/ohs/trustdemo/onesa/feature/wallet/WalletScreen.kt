@@ -63,9 +63,11 @@ import dev.ohs.trustdemo.onesa.generated.resources.wallet_relation_child
 import dev.ohs.trustdemo.onesa.generated.resources.wallet_relation_father
 import dev.ohs.trustdemo.onesa.generated.resources.wallet_relation_head
 import dev.ohs.trustdemo.onesa.generated.resources.wallet_relation_mother
+import dev.ohs.trustdemo.onesa.generated.resources.wallet_view_only
 import dev.ohs.trustdemo.onesa.generated.resources.wallet_viewing
 import dev.ohs.trustdemo.onesa.generated.resources.wallet_vital_signs
 import dev.ohs.trustdemo.onesa.ui.CardTitle
+import dev.ohs.trustdemo.onesa.ui.NoteLine
 import dev.ohs.trustdemo.onesa.ui.OnesaIcons
 import dev.ohs.trustdemo.onesa.ui.RecordRow
 import dev.ohs.trustdemo.onesa.ui.SectionCard
@@ -92,8 +94,9 @@ fun WalletScreen() {
   val open by viewModel.open.collectAsStateWithLifecycle()
   val doses by viewModel.doses.collectAsStateWithLifecycle()
   val health by viewModel.health.collectAsStateWithLifecycle()
+  val canShare by viewModel.canShare.collectAsStateWithLifecycle()
   val today = remember { Clock.System.todayIn(TimeZone.currentSystemDefault()) }
-  WalletContent(family, open, doses, today, viewModel::toggle, health)
+  WalletContent(family, open, doses, today, viewModel::toggle, health, viewOnly = !canShare)
 }
 
 @Composable
@@ -104,11 +107,13 @@ fun WalletContent(
   today: LocalDate,
   onToggle: (String) -> Unit,
   health: Map<String, FamilyHealth> = emptyMap(),
+  viewOnly: Boolean = false,
 ) {
   Column(
     Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
     verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
+    if (viewOnly && family.isNotEmpty()) NoteLine(stringResource(Res.string.wallet_view_only))
     SectionCard(title = stringResource(Res.string.wallet_household), icon = OnesaIcons.Users) {
       if (family.isEmpty()) Muted(stringResource(Res.string.wallet_empty))
       family.forEach { member ->

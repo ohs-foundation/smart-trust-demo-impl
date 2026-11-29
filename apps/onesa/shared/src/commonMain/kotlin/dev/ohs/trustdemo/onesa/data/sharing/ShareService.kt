@@ -117,6 +117,17 @@ class ShareService(
       .sortedByDescending { it.id == selfId }
   }
 
+  /**
+   * Whether [selfId] may share the household's records: only the parent the child's registration
+   * named the household's manager may; the other parent views them. The VHL service decides the
+   * same way.
+   */
+  suspend fun canShare(selfId: String?): Boolean {
+    if (selfId == null) return false
+    val related = relatedPersonsOf(selfId)
+    return repository.all("Group").any { it.toJson().reference("managingEntity") in related }
+  }
+
   private suspend fun relatedPersonsOf(selfId: String): Set<String> =
     repository
       .get("Patient", selfId)

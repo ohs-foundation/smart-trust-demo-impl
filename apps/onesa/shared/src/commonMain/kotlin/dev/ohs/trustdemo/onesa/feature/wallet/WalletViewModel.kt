@@ -45,6 +45,8 @@ internal class WalletViewModel(private val service: ShareService, selfId: () -> 
   val doses: StateFlow<Map<String, List<FamilyDose>>> = _doses.asStateFlow()
   private val _health = MutableStateFlow<Map<String, FamilyHealth>>(emptyMap())
   val health: StateFlow<Map<String, FamilyHealth>> = _health.asStateFlow()
+  private val _canShare = MutableStateFlow(false)
+  val canShare: StateFlow<Boolean> = _canShare.asStateFlow()
   private var toggled = false
 
   init {
@@ -54,6 +56,7 @@ internal class WalletViewModel(private val service: ShareService, selfId: () -> 
         val family = service.family(people)
         _family.value = family
         _members.value = people
+        _canShare.value = service.canShare(selfId())
         _open.value =
           if (toggled) _open.value intersect people.map(Person::id).toSet()
           else

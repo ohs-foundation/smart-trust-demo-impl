@@ -267,6 +267,7 @@
     <string name="wallet_household">Household</string>
     <string name="wallet_empty">No household members have been synced yet.</string>
     <string name="wallet_share">Request Verifiable Health Links (VHL) for All %1$d</string>
+    <string name="wallet_view_only">You can view your household's records. Only the parent named when the child was registered can share them.</string>
     <string name="share_back">Back</string>
     <string name="share_people">Who is travelling</string>
     <string name="share_purpose">Purpose</string>

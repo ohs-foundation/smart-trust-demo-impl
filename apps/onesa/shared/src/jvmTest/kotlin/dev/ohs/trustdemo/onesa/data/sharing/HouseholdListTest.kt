@@ -61,4 +61,13 @@ class HouseholdListTest {
     assertEquals(emptyList(), service.household("nobody"))
     assertEquals(emptyList(), service.household(null))
   }
+
+  @Test
+  fun onlyTheParentWhoManagesTheHouseholdMayShareIt() = runTest {
+    load()
+
+    assertEquals(true, service.canShare("bounmy"))
+    assertEquals(false, service.canShare("khamla"))
+    assertEquals(false, service.canShare(null))
+  }
 }
