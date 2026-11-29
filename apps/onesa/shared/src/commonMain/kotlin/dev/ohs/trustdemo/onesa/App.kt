@@ -104,7 +104,9 @@ fun App() {
           val session = (authState as AuthState.Authenticated).session
           val userName =
             session.user.fullName.ifBlank { session.user.username }.ifBlank { session.user.email }
-          val contextViewModel: UserContextViewModel = koinViewModel(key = session.user.subject)
+          // Koin stores a keyed view model under its key alone, so each one here needs its own.
+          val contextViewModel: UserContextViewModel =
+            koinViewModel(key = "context:${session.user.subject}")
           val contextState by contextViewModel.state.collectAsStateWithLifecycle()
           LaunchedEffect(session.accessToken) { contextViewModel.resolve() }
 
@@ -143,7 +145,7 @@ fun App() {
 
 @Composable
 private fun SignedInApp(subject: String, userName: String, role: AppRole, onSignOut: () -> Unit) {
-  val initialSyncViewModel: InitialSyncViewModel = koinViewModel(key = subject)
+  val initialSyncViewModel: InitialSyncViewModel = koinViewModel(key = "initial-sync:$subject")
   val gateState by initialSyncViewModel.state.collectAsStateWithLifecycle()
   LaunchedEffect(Unit) { initialSyncViewModel.start() }
 
@@ -151,7 +153,7 @@ private fun SignedInApp(subject: String, userName: String, role: AppRole, onSign
     InitialSyncGateState.Checking,
     InitialSyncGateState.Syncing,
     is InitialSyncGateState.Failed -> {
-      val stepsViewModel: SyncStepsViewModel = koinViewModel(key = subject)
+      val stepsViewModel: SyncStepsViewModel = koinViewModel(key = "sync-steps:$subject")
       val progress by stepsViewModel.state.collectAsStateWithLifecycle()
       OnesaTheme {
         InitialSyncScreen(
