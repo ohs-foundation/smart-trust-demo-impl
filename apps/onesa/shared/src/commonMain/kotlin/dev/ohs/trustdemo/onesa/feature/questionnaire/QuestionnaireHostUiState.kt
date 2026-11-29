@@ -21,7 +21,9 @@ import dev.ohs.trustdemo.onesa.data.registration.NewbornRegistration
 sealed interface QuestionnaireHostUiState {
   data object Loading : QuestionnaireHostUiState
 
-  data class Ready(val questionnaireJson: String, val title: String?) : QuestionnaireHostUiState
+  /** The form; [problem] says why its answers were refused, the answers kept. */
+  data class Ready(val questionnaireJson: String, val title: String?, val problem: String? = null) :
+    QuestionnaireHostUiState
 
   /** S3; [saving] once the CHW confirmed, until the registration is in. */
   data class Reviewing(

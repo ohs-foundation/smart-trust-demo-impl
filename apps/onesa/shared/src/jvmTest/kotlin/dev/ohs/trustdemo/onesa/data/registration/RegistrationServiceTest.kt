@@ -177,7 +177,7 @@ class RegistrationServiceTest {
     synced()
 
     val refusal =
-      assertFailsWith<IllegalStateException> {
+      assertFailsWith<AnswersRefusedException> {
         service.register("house", form("Noy", mother = null, father = null), key = "none")
       }
 

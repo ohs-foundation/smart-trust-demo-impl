@@ -58,6 +58,9 @@ data class RegistrationSummary(
   val waiting: Boolean = false,
 )
 
+/** The form's answers cannot be registered as they stand; the CHW fixes them on the form. */
+class AnswersRefusedException(message: String) : IllegalArgumentException(message)
+
 /** The household changed since this phone read it, so nothing was written. */
 class HouseholdChangedException :
   IllegalStateException(
@@ -166,14 +169,18 @@ class RegistrationService(
     val household = downloaded(groupId)
     val (motherId, fatherId) = NewbornRegistration.parentIds(response)
     val members = members(household).associateBy { it.id }
-    check(motherId != null || fatherId != null) {
-      "Name at least one parent or guardian: the mother or the father."
+    if (motherId == null && fatherId == null) {
+      throw AnswersRefusedException(
+        "Name at least one parent or guardian: the mother or the father."
+      )
     }
     val mother =
       motherId?.let { members[it] ?: error("The mother is not a member of this household.") }
     val father =
       fatherId?.let { members[it] ?: error("The father is not a member of this household.") }
-    check(motherId != fatherId) { "The mother and the father are the same person." }
+    if (motherId == fatherId) {
+      throw AnswersRefusedException("The mother and the father are the same person.")
+    }
     check(listOfNotNull(household, mother, father).all { it.versionId() != null }) {
       "The household has not been downloaded to this phone yet. Sync, then try again."
     }

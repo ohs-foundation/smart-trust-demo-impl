@@ -131,6 +131,8 @@ fun QuestionnaireHostScreen(
     when (val state = uiState) {
       is QuestionnaireHostUiState.Submitted ->
         SubmissionBanner(message = state.result.successMessage)
+      is QuestionnaireHostUiState.Ready ->
+        state.problem?.let { AlertCard(title = null, text = it, tone = Tone.Danger) }
       else -> Unit
     }
 
@@ -167,10 +169,10 @@ fun QuestionnaireHostScreen(
                 showReviewPageFirst = false,
                 isReadOnly = false,
                 showCancelButton = false,
-                submitButtonText =
-                  if (newborn) stringResource(Res.string.registration_continue) else null,
                 showRequiredText = false,
                 showOptionalText = true,
+                submitButtonText =
+                  if (newborn) stringResource(Res.string.registration_continue) else null,
               ),
             onSubmit = { getResponse ->
               coroutineScope.launch { viewModel.onSubmit(getResponse()) }

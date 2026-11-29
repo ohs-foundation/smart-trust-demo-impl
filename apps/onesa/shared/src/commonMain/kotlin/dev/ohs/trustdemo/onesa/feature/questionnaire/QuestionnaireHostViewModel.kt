@@ -19,6 +19,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.ohs.fhir.model.r4.Questionnaire as QuestionnaireR4
 import dev.ohs.fhir.model.r4.QuestionnaireResponse
+import dev.ohs.trustdemo.onesa.data.registration.AnswersRefusedException
 import dev.ohs.trustdemo.onesa.generateId
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -84,9 +85,13 @@ class QuestionnaireHostViewModel(
         }
         .onFailure { throwable ->
           _uiState.value =
-            QuestionnaireHostUiState.Error(
-              throwable.message ?: "Failed to review the registration."
-            )
+            if (throwable is AnswersRefusedException) {
+              current.copy(problem = throwable.message)
+            } else {
+              QuestionnaireHostUiState.Error(
+                throwable.message ?: "Failed to review the registration."
+              )
+            }
         }
     }
   }
