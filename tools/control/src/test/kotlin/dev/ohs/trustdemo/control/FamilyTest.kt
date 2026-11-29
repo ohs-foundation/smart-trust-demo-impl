@@ -74,12 +74,16 @@ private class FakeKeycloak(existing: List<JsonObject> = emptyList()) {
     this["attributes"]?.jsonObject?.get("fhirUser")?.jsonArray?.single()?.jsonPrimitive?.content
 }
 
+private const val SHARED = "shared-demo-pw"
+
 class FamilyTest {
   private val hapi =
     FakeStoryHapi(
       listOf(
         parent("Mother", "Nina", "Kimani", "RpMother"),
         parent("Father", "Juma", "Kimani", "RpFather"),
+        relatedPerson("RpMother", "Kid"),
+        relatedPerson("RpFather", "Kid"),
         buildJsonObject {
           put("resourceType", "Patient")
           put("id", "Unlinked")
@@ -107,11 +111,11 @@ class FamilyTest {
     )
 
   @Test
-  fun aLinkedFamilyLoginIsCreatedWithOneTimePassword() = runTest {
+  fun aLinkedFamilyLoginSignsInWithTheSharedPassword() = runTest {
     val keycloak = FakeKeycloak()
-    val login = Families(hapi.server, keycloak.admin) { "one-time-pw" }.add("Mother", "nina")
+    val login = Families(hapi.server, keycloak.admin, SHARED).add("Mother", "nina")
 
-    assertEquals(FamilyLogin("nina", "one-time-pw", "Patient/Mother", "Group/House"), login)
+    assertEquals(FamilyLogin("nina", "Patient/Mother", "Group/House"), login)
     val user = keycloak.users.single()
     assertEquals(
       "Patient/Mother",
@@ -128,14 +132,11 @@ class FamilyTest {
       listOf("/Trust demo family"),
       user.getValue("groups").jsonArray.map { it.jsonPrimitive.content },
     )
-    assertEquals(
-      listOf("UPDATE_PASSWORD"),
-      user.getValue("requiredActions").jsonArray.map { it.jsonPrimitive.content },
-    )
+    assertEquals(null, user["requiredActions"])
     val password = user.getValue("credentials").jsonArray.single().jsonObject
     assertEquals("password", password.text("type"))
-    assertEquals("one-time-pw", password.text("value"))
-    assertEquals("true", password.text("temporary"))
+    assertEquals(SHARED, password.text("value"))
+    assertEquals("false", password.text("temporary"))
     assertEquals("Nina Kimani", "${user.text("firstName")} ${user.text("lastName")}")
     assertEquals("true", user.text("enabled"))
     assertContains(keycloak.forms.single(), "grant_type=client_credentials")
@@ -146,7 +147,9 @@ class FamilyTest {
   fun aPatientNotOnOnesaIsRefusedAndNothingIsWritten() = runTest {
     val keycloak = FakeKeycloak()
     val refusal =
-      assertFailsWith<CliktError> { Families(hapi.server, keycloak.admin).add("Nobody", "nina") }
+      assertFailsWith<CliktError> {
+        Families(hapi.server, keycloak.admin, SHARED).add("Nobody", "nina")
+      }
     assertContains(refusal.message.orEmpty(), "Patient/Nobody is not on Onesa")
     assertTrue(keycloak.users.isEmpty())
   }
@@ -155,7 +158,9 @@ class FamilyTest {
   fun aUsernameThatExistsIsRefused() = runTest {
     val keycloak = FakeKeycloak(listOf(buildJsonObject { put("username", "nina") }))
     val refusal =
-      assertFailsWith<CliktError> { Families(hapi.server, keycloak.admin).add("Mother", "nina") }
+      assertFailsWith<CliktError> {
+        Families(hapi.server, keycloak.admin, SHARED).add("Mother", "nina")
+      }
     assertContains(refusal.message.orEmpty(), "already has a user named nina")
     assertEquals(1, keycloak.users.size)
   }
@@ -163,9 +168,11 @@ class FamilyTest {
   @Test
   fun aParentWhoAlreadySignsInIsRefused() = runTest {
     val keycloak = FakeKeycloak()
-    Families(hapi.server, keycloak.admin).add("Mother", "nina")
+    Families(hapi.server, keycloak.admin, SHARED).add("Mother", "nina")
     val refusal =
-      assertFailsWith<CliktError> { Families(hapi.server, keycloak.admin).add("Mother", "nina2") }
+      assertFailsWith<CliktError> {
+        Families(hapi.server, keycloak.admin, SHARED).add("Mother", "nina2")
+      }
     assertContains(refusal.message.orEmpty(), "already signs in as nina")
   }
 
@@ -173,19 +180,25 @@ class FamilyTest {
   fun aParentWithNoRelatedPersonLinkIsToldToRegisterTheNewbornFirst() = runTest {
     val refusal =
       assertFailsWith<CliktError> {
-        Families(hapi.server, FakeKeycloak().admin).add("Unlinked", "x")
+        Families(hapi.server, FakeKeycloak().admin, SHARED).add("Unlinked", "x")
       }
     assertContains(refusal.message.orEmpty(), "register a newborn in J2")
   }
 
   @Test
-  fun aParentWhoIsNotTheHouseholdsManagerIsToldWhoIs() = runTest {
+  fun theParentWhoDoesNotManageTheHouseholdSignsInToItThroughTheirChild() = runTest {
     val keycloak = FakeKeycloak()
-    val refusal =
-      assertFailsWith<CliktError> { Families(hapi.server, keycloak.admin).add("Father", "juma") }
-    assertContains(refusal.message.orEmpty(), "its manager is RelatedPerson/RpMother")
-    assertContains(refusal.message.orEmpty(), "with this parent holding the wallet")
-    assertTrue(keycloak.users.isEmpty())
+
+    val login = Families(hapi.server, keycloak.admin, SHARED).add("Father", "juma")
+
+    assertEquals(FamilyLogin("juma", "Patient/Father", "Group/House"), login)
+    assertEquals(listOf("juma"), keycloak.users.map { it.text("username") })
+  }
+
+  private fun relatedPerson(id: String, child: String) = buildJsonObject {
+    put("resourceType", "RelatedPerson")
+    put("id", id)
+    put("patient", buildJsonObject { put("reference", "Patient/$child") })
   }
 
   private fun parent(id: String, given: String, family: String, related: String) = buildJsonObject {

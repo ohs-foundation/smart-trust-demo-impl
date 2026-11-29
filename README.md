@@ -102,7 +102,7 @@ without DNS setup. If the machine's LAN IP changes, rerun `make stack-up`.
 
 HAPI listens on `127.0.0.1:18082` only. `make stack-up` creates a per-machine demo CA in `stack/tls/`
 (TEST ONLY); trust `stack/tls/ca.crt` once in the demo browser or tablet, since camera scanning needs
-a secure context. Logins `vilay`, `chanthason`, `bounmy` and `trustdemo-admin` share the password in
+a secure context. Logins `vilay`, `chanthason`, `bounmy`, `khamla` and `trustdemo-admin` share the password in
 `stack/.env` (`TRUSTDEMO_USER_PASSWORD`). Medplum's super-admin settings apply only when its database
 is first created, so a stack made before them needs `make stack-reset` once.
 
@@ -152,9 +152,10 @@ The debug build trusts `stack/tls/ca.crt`, so `make stack-up` comes first. Sign 
 newborn is found on Medplum by that number and on Onesa through the fingerprints of the cards issued for it.
 
 `family add` refuses a Patient that is not on Onesa, a username or parent that already has a login, and a parent
-who is not the household's manager: the wallet finds a household through the Group's `managingEntity`, the
-informant of Register Household, reached from the parent's Patient link to that RelatedPerson. The login carries
-`fhirUser=Patient/<id>` and the family group, as `bounmy` does, and Keycloak asks for a new password at first sign-in.
+with no household: the wallet reaches a household from the parent's Patient link to a RelatedPerson, as the Group
+that RelatedPerson manages (the informant of Register Household) or the Group its child belongs to. Both parents
+view the household; only the informant shares it. The login carries `fhirUser=Patient/<id>` and the family group,
+as `bounmy` does, and signs in with the shared `TRUSTDEMO_USER_PASSWORD`.
 
 Run on its own in a terminal, `trust-demo` opens an arrow-key menu (map, current step, QR, inspect,
 watch, move time, reset). Piped, or without colour or Unicode, the map falls back to ASCII.

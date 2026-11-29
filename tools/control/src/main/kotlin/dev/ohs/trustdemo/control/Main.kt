@@ -248,15 +248,16 @@ class FamilyAddCommand : StackCommand("add") {
   private val username by option("--username", help = "The new login's name").required()
 
   override fun help(context: Context) =
-    "Create a family login for a registered parent, with a one-time password."
+    "Create a family login for a registered parent, with the demo's shared password."
 
   override fun run() = runBlocking {
-    val stack = Stack(StackEnv.load(stackEnv), stackEnv)
-    val login = Families(stack.onesa, stack.keycloak).add(patient, username)
+    val env = StackEnv.load(stackEnv)
+    val stack = Stack(env, stackEnv)
+    val login =
+      Families(stack.onesa, stack.keycloak, env.require("TRUSTDEMO_USER_PASSWORD"))
+        .add(patient, username)
     echo("Created ${login.username} for ${login.patient}; the wallet will open ${login.household}.")
-    echo(
-      "One-time password (shown once; Keycloak asks for a new one at first sign-in): ${login.password}"
-    )
+    echo("It signs in with the shared demo password, TRUSTDEMO_USER_PASSWORD.")
   }
 }
 

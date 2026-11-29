@@ -2689,6 +2689,32 @@
       }
     },
     {
+      "username": "khamla",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Khamla",
+      "lastName": "(TEST ONLY)",
+      "email": "khamla@trust-demo.example",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${TRUSTDEMO_USER_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "default-roles-onesa"
+      ],
+      "groups": [
+        "/Trust demo family"
+      ],
+      "attributes": {
+        "fhirUser": [
+          "Patient/TrustDemoKhamlaPatient"
+        ]
+      }
+    },
+    {
       "username": "trustdemo-admin",
       "enabled": true,
       "emailVerified": true,

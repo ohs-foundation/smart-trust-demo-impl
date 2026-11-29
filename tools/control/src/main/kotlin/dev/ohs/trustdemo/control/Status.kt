@@ -15,7 +15,7 @@
  */
 package dev.ohs.trustdemo.control
 
-private val KEYCLOAK_LOGINS = listOf("vilay", "chanthason", "bounmy", "trustdemo-admin")
+private val KEYCLOAK_LOGINS = listOf("vilay", "chanthason", "bounmy", "khamla", "trustdemo-admin")
 private const val MEDPLUM_LOGIN = "anan@kesaro.example"
 
 /** How [step] stands: done, in progress, in progress or not yet synced, or not started. */
