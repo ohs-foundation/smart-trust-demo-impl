@@ -169,6 +169,8 @@ fun QuestionnaireHostScreen(
                 showCancelButton = false,
                 submitButtonText =
                   if (newborn) stringResource(Res.string.registration_continue) else null,
+                showRequiredText = false,
+                showOptionalText = true,
               ),
             onSubmit = { getResponse ->
               coroutineScope.launch { viewModel.onSubmit(getResponse()) }

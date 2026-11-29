@@ -71,6 +71,7 @@
     },
     {
       "linkId": "mother",
+      "required": true,
       "text": "The child's mother",
       "type": "choice"
     },
