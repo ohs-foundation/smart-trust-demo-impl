@@ -25,6 +25,10 @@ import dev.ohs.fhir.engine.sync.AcceptLocalConflictResolver
 import dev.ohs.fhir.engine.sync.createDataStore
 import dev.ohs.fhir.model.r4.Patient
 import dev.ohs.fhir.model.r4.terminologies.ResourceType
+import dev.ohs.trustdemo.hcert.DvcMin
+import dev.ohs.trustdemo.hcert.DvcVaccineDetails
+import dev.ohs.trustdemo.onesa.data.registration.ScannedCard
+import dev.ohs.trustdemo.onesa.data.registration.ScannedCards
 import dev.ohs.trustdemo.onesa.data.repository.FhirEngineRepository
 import dev.ohs.trustdemo.onesa.data.sharing.InMemoryLinks
 import dev.ohs.trustdemo.onesa.data.sharing.IssuedLink
@@ -46,6 +50,7 @@ class StoreOwnershipTest {
   private lateinit var engine: FhirEngine
   private lateinit var state: DataStore<Preferences>
   private val links = InMemoryLinks()
+  private val cards = ScannedCards()
   private lateinit var outbox: Outbox
   private lateinit var ownership: StoreOwnership
 
@@ -73,8 +78,27 @@ class StoreOwnershipTest {
       ) {
         null
       }
-    ownership = StoreOwnership(engine, state, links, outbox)
+    ownership = StoreOwnership(engine, state, links, outbox, cards)
   }
+
+  private val card =
+    ScannedCard(
+      "HC1:hepb",
+      DvcMin(
+        n = "Somsak SENGMANY",
+        dob = "2025-10-28",
+        s = "male",
+        nt = "XXR",
+        vx =
+          DvcVaccineDetails(
+            vp = "a3K3X000006MiiXUAS",
+            dv = "2025-10-28",
+            issuerId = "XXR",
+            bo = "XXR-4821",
+          ),
+        v = "1.0.0",
+      ),
+    )
 
   private fun patient(id: String) =
     FhirJson.instance.decodeFromString(
@@ -94,14 +118,17 @@ class StoreOwnershipTest {
     downloaded("p1")
     DataStoreTimestampContext(state).saveLastUpdatedTimestamp(ResourceType.Patient, "2026-11-14")
     links.keep(listOf(IssuedLink("c1", "p1", "Alice", "HC1:one", exp = 9)))
+    cards.add(card)
 
     assertIs<Admission.Allowed>(ownership.admit("alice"))
     assertEquals(1, patients())
+    assertEquals(listOf(card), cards.cards.value)
 
     assertIs<Admission.Allowed>(ownership.admit("bob"))
     assertEquals(0, patients())
     assertNull(DataStoreTimestampContext(state).getLasUpdateTimestamp(ResourceType.Patient))
     assertEquals(emptySet(), links.kept.keys)
+    assertEquals(emptyList(), cards.cards.value)
 
     downloaded("p2")
     DataStoreInitialSyncStore(state).reset()

@@ -24,6 +24,7 @@ import dev.ohs.fhir.engine.search.Search
 import dev.ohs.fhir.model.r4.Resource
 import dev.ohs.fhir.model.r4.terminologies.ResourceType
 import dev.ohs.trustdemo.onesa.data.DataChangeSignal
+import dev.ohs.trustdemo.onesa.data.registration.ScannedCards
 import dev.ohs.trustdemo.onesa.data.sharing.LinkStore
 import kotlinx.coroutines.flow.first
 
@@ -38,14 +39,15 @@ sealed interface Admission {
 
 /**
  * Remembers whose records the local store holds. Signing out keeps them, so the same user can work
- * offline; a different user starts from an empty store, and is refused while the store still holds
- * work that was never uploaded, which is never dropped silently.
+ * offline; a different user starts from an empty store, with no cards left scanned, and is refused
+ * while the store still holds work that was never uploaded, which is never dropped silently.
  */
 internal class StoreOwnership(
   private val engine: FhirEngine,
   private val state: DataStore<Preferences>,
   private val links: LinkStore,
   private val outbox: Outbox,
+  private val cards: ScannedCards,
 ) {
   /** Hands the store to [subject], emptying it first when it held another user's records. */
   suspend fun admit(subject: String): Admission {
@@ -57,6 +59,7 @@ internal class StoreOwnership(
       it[STORE_OWNER_KEY] = subject
     }
     links.clear()
+    cards.clear()
     DataChangeSignal.notifyChanged()
     return Admission.Allowed
   }

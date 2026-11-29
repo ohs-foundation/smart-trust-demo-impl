@@ -143,7 +143,7 @@ fun App() {
 
 @Composable
 private fun SignedInApp(subject: String, userName: String, role: AppRole, onSignOut: () -> Unit) {
-  val initialSyncViewModel: InitialSyncViewModel = koinViewModel()
+  val initialSyncViewModel: InitialSyncViewModel = koinViewModel(key = subject)
   val gateState by initialSyncViewModel.state.collectAsStateWithLifecycle()
   LaunchedEffect(Unit) { initialSyncViewModel.start() }
 

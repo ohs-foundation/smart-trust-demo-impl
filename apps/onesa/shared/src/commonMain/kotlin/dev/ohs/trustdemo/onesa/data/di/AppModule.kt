@@ -205,7 +205,7 @@ internal val serviceModule = module {
 internal val syncModule = module {
   single { FhirEngineProvider.getFhirDataStore() }
   single<InitialSyncStore> { DataStoreInitialSyncStore(createSyncTimestampDataStore()) }
-  single { StoreOwnership(get(), createSyncTimestampDataStore(), get(), get()) }
+  single { StoreOwnership(get(), createSyncTimestampDataStore(), get(), get(), get()) }
   single {
     Outbox(
       dataStore = createOutboxDataStore(),
