@@ -15,26 +15,31 @@
  */
 package dev.ohs.trustdemo.onesa.feature.wallet
 
-import android.app.Activity
-import android.content.Context
-import android.content.ContextWrapper
-import android.view.WindowManager
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.ui.platform.LocalContext
 
+// import android.app.Activity
+// import android.content.Context
+// import android.content.ContextWrapper
+// import android.view.WindowManager
+// import androidx.compose.runtime.DisposableEffect
+// import androidx.compose.ui.platform.LocalContext
+
+/**
+ * Disabled for the demo: FLAG_SECURE blanked the wallet's link QR and passcode in screen sharing
+ * (e.g. Google Meet). To restore it, uncomment the imports above and the code below.
+ */
 @Composable
 internal actual fun KeepOffScreenshots() {
-  val activity = LocalContext.current.activity()
-  DisposableEffect(activity) {
-    activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-    onDispose { activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
-  }
+  // val activity = LocalContext.current.activity()
+  // DisposableEffect(activity) {
+  //   activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+  //   onDispose { activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
+  // }
 }
 
-private tailrec fun Context.activity(): Activity? =
-  when (this) {
-    is Activity -> this
-    is ContextWrapper -> baseContext.activity()
-    else -> null
-  }
+// private tailrec fun Context.activity(): Activity? =
+//   when (this) {
+//     is Activity -> this
+//     is ContextWrapper -> baseContext.activity()
+//     else -> null
+//   }
