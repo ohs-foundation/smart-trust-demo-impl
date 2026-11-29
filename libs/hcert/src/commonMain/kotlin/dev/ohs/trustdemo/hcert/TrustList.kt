@@ -19,6 +19,7 @@ import io.ktor.client.HttpClient
 import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.isSuccess
+import kotlin.time.Instant
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -100,6 +101,7 @@ class TrustListCache(
     val body = response.bodyAsText()
     validateDidDocument(body)
     verify(body)
+    rejectRollback(body, storage.read()?.json)
     TrustListSnapshot(body, url, nowEpochSeconds).also { storage.write(it) }
   }
 
@@ -120,6 +122,29 @@ class TrustListCache(
         throw HcertTrustException("Trust list has no verificationMethod entries")
       }
     }
+
+    /**
+     * Refuses [fetched] when its proof was created before the proof of [held]: an older list, still
+     * validly signed, may hold a key since removed, so serving it again must not bring that key
+     * back. A list of the same age is accepted, as is any list when either one has no proof date.
+     */
+    fun rejectRollback(fetched: String, held: String?) {
+      val heldAt = held?.let(::proofCreated) ?: return
+      val fetchedAt = proofCreated(fetched) ?: return
+      if (fetchedAt < heldAt) {
+        throw HcertTrustException(
+          "Trust list proof is older than the one held ($fetchedAt < $heldAt)"
+        )
+      }
+    }
+
+    /** When the document's proof was created, or null when it has no parseable `proof.created`. */
+    internal fun proofCreated(document: String): Instant? =
+      runCatching {
+          val proof = json.parseToJsonElement(document).jsonObject["proof"] as? JsonObject
+          (proof?.get("created") as? JsonPrimitive)?.content?.let(Instant::parse)
+        }
+        .getOrNull()
   }
 }
 

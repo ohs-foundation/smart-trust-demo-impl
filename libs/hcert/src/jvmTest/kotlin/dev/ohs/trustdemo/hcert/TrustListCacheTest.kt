@@ -96,4 +96,47 @@ class TrustListCacheTest {
     assertTrue(empty.refresh(now).isFailure)
     assertEquals(good, storage.read())
   }
+
+  private fun listCreatedAt(created: String, key: String = "1") =
+    """{"id":"did:web:x","verificationMethod":[{"id":"did:web:x#$key"}],""" +
+      """"proof":{"created":"$created"}}"""
+
+  @Test
+  fun `an older signed list never replaces a newer one held`() = runTest {
+    val storage = InMemoryTrustListStorage()
+    val newer = TrustListSnapshot(listCreatedAt("2026-11-14T00:00:00Z"), TrustListEndpoints.DEV, 0)
+    storage.write(newer)
+    val replayed =
+      TrustListCache(storage, httpClient = client(listCreatedAt("2026-10-01T00:00:00Z", "old")))
+    assertIs<HcertTrustException>(replayed.refresh(now).exceptionOrNull())
+    assertEquals(newer, storage.read())
+  }
+
+  @Test
+  fun `a list of the same age or newer replaces the one held`() = runTest {
+    val storage = InMemoryTrustListStorage()
+    storage.write(TrustListSnapshot(listCreatedAt("2026-11-14T00:00:00Z"), "held", 0))
+    val same = listCreatedAt("2026-11-14T00:00:00Z", "same")
+    assertEquals(
+      same,
+      TrustListCache(storage, httpClient = client(same)).refresh(now).getOrThrow().json,
+    )
+    val newer = listCreatedAt("2026-11-20T00:00:00Z", "new")
+    assertEquals(
+      newer,
+      TrustListCache(storage, httpClient = client(newer)).refresh(now).getOrThrow().json,
+    )
+  }
+
+  @Test
+  fun `with nothing held, or no proof date, a verified list is kept`() = runTest {
+    val first = listCreatedAt("2026-01-01T00:00:00Z")
+    val storage = InMemoryTrustListStorage()
+    assertEquals(
+      first,
+      TrustListCache(storage, httpClient = client(first)).refresh(now).getOrThrow().json,
+    )
+    val undated = """{"id":"did:web:x","verificationMethod":[{"id":"did:web:x#u"}]}"""
+    assertTrue(TrustListCache(storage, httpClient = client(undated)).refresh(now).isSuccess)
+  }
 }
