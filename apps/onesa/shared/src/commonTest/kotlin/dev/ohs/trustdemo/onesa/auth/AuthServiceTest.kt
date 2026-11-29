@@ -301,6 +301,7 @@ class AuthServiceTest {
     assertEquals("code", params["response_type"])
     assertEquals("S256", params["code_challenge_method"])
     assertEquals("app://callback", params["redirect_uri"])
+    assertEquals("login", params["prompt"])
     assertNotNull(params["state"])
     assertNotNull(params["code_challenge"])
   }

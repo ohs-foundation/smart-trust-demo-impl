@@ -189,6 +189,9 @@ internal class AuthService(
         parameters.append("code_challenge", pkce.challenge)
         parameters.append("code_challenge_method", pkce.method)
         parameters.append("state", state)
+        // One phone may serve several staff and family logins, and the browser keeps Keycloak's
+        // session through sign-out offline, Clear data and reinstall: always ask who is signing in.
+        parameters.append("prompt", "login")
       }
       .buildString()
 
