@@ -29,13 +29,17 @@ import dev.ohs.trustdemo.onesa.generated.resources.child_doses_verified
 import dev.ohs.trustdemo.onesa.generated.resources.child_household_id
 import dev.ohs.trustdemo.onesa.generated.resources.child_title
 import dev.ohs.trustdemo.onesa.generated.resources.home_back
+import dev.ohs.trustdemo.onesa.generated.resources.schedule_awaiting_verification
 import dev.ohs.trustdemo.onesa.generated.resources.schedule_card_footnote
 import dev.ohs.trustdemo.onesa.generated.resources.schedule_card_title
 import dev.ohs.trustdemo.onesa.generated.resources.schedule_could_not
 import dev.ohs.trustdemo.onesa.generated.resources.schedule_display_only
 import dev.ohs.trustdemo.onesa.generated.resources.schedule_due_day
+import dev.ohs.trustdemo.onesa.generated.resources.schedule_due_in_days
+import dev.ohs.trustdemo.onesa.generated.resources.schedule_due_in_weeks
+import dev.ohs.trustdemo.onesa.generated.resources.schedule_due_today
+import dev.ohs.trustdemo.onesa.generated.resources.schedule_due_tomorrow
 import dev.ohs.trustdemo.onesa.generated.resources.schedule_not_evaluated
-import dev.ohs.trustdemo.onesa.generated.resources.schedule_overdue
 import dev.ohs.trustdemo.onesa.generated.resources.schedule_upcoming
 import dev.ohs.trustdemo.onesa.generated.resources.schedule_verified
 import dev.ohs.trustdemo.onesa.ui.NoteLine
@@ -47,6 +51,7 @@ import dev.ohs.trustdemo.onesa.ui.Status
 import dev.ohs.trustdemo.onesa.ui.theme.Tone
 import dev.ohs.trustdemo.onesa.util.dayMonth
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.daysUntil
 import org.jetbrains.compose.resources.stringResource
 
 /**
@@ -95,11 +100,16 @@ fun auditChip(child: PatientContext?): Status? =
 
 /**
  * The national schedule as evaluated for the child, one row per dose in schedule order: its age and
- * whether it is verified, due, upcoming or could not be evaluated. The [upcoming] display-only rows
- * follow, one per age as the IG's S5 draws them; they are never evaluated.
+ * whether it is verified, awaiting verification, due, upcoming or could not be evaluated. The
+ * [upcoming] display-only rows follow, one per age as the IG's S5 draws them; they are never
+ * evaluated.
  */
 @Composable
-fun ScheduleCard(schedule: Schedule, upcoming: List<DisplayOnlyRow> = emptyList()) {
+fun ScheduleCard(
+  schedule: Schedule,
+  today: LocalDate,
+  upcoming: List<DisplayOnlyRow> = emptyList(),
+) {
   SectionCard(
     title = stringResource(Res.string.schedule_card_title),
     icon = OnesaIcons.Calendar,
@@ -113,12 +123,9 @@ fun ScheduleCard(schedule: Schedule, upcoming: List<DisplayOnlyRow> = emptyList(
           when (val standing = item.standing) {
             Standing.Complete ->
               Status(stringResource(Res.string.schedule_verified), Tone.Success, OnesaIcons.Check)
-            is Standing.Due ->
-              Status(
-                if (standing.date < schedule.visit) stringResource(Res.string.schedule_overdue)
-                else stringResource(Res.string.schedule_due_day, dayMonth(standing.date)),
-                Tone.Warning,
-              )
+            is Standing.Due -> dueStatus(standing.date, today)
+            Standing.AwaitingVerification ->
+              Status(stringResource(Res.string.schedule_awaiting_verification), Tone.Info)
             is Standing.NotYet -> Status(stringResource(Res.string.schedule_upcoming))
             is Standing.CouldNotEvaluate ->
               Status(stringResource(Res.string.schedule_could_not), Tone.Danger)
@@ -134,6 +141,21 @@ fun ScheduleCard(schedule: Schedule, upcoming: List<DisplayOnlyRow> = emptyList(
     }
     if (upcoming.isNotEmpty()) NoteLine(stringResource(Res.string.schedule_display_only))
   }
+}
+
+/** A due dose as the IG's S5 words it, `Due in 2 Wks`; once its day has passed, that day in red. */
+@Composable
+private fun dueStatus(date: LocalDate, today: LocalDate): Status {
+  val days = today.daysUntil(date)
+  val text =
+    when {
+      days < 0 -> stringResource(Res.string.schedule_due_day, dayMonth(date))
+      days == 0 -> stringResource(Res.string.schedule_due_today)
+      days == 1 -> stringResource(Res.string.schedule_due_tomorrow)
+      days < 14 -> stringResource(Res.string.schedule_due_in_days, days)
+      else -> stringResource(Res.string.schedule_due_in_weeks, days / 7)
+    }
+  return Status(text, if (days < 0) Tone.Danger else Tone.Warning)
 }
 
 /** A schedule age as a row heading: `Birth`, `6-week` as `6 Weeks`, `9-month` as `9 Months`. */

@@ -58,6 +58,9 @@ sealed interface Standing {
 
   /** A condition of this action failed to evaluate; the rest of the schedule is unaffected. */
   data class CouldNotEvaluate(val reason: String) : Standing
+
+  /** A reported dose on the record would count here once the nurse verifies its card. */
+  data object AwaitingVerification : Standing
 }
 
 /** One action of the schedule: the dose, when its age says it falls due, and where it stands. */
@@ -109,13 +112,23 @@ data class Schedule(
 class ScheduleService(
   private val repository: FhirRepository,
   private val loadPlans: suspend () -> SchedulePlans,
+  private val loadAntigens: suspend () -> Antigens = Antigens::load,
   private val today: () -> LocalDate = { Clock.System.todayIn(TimeZone.currentSystemDefault()) },
 ) {
   private val json = FhirJson.instance
   private val operator = FhirOperator(NoWorkflowStore)
   private var loaded: SchedulePlans? = null
+  private var antigens: Antigens? = null
 
-  suspend fun evaluate(patientId: String): Schedule {
+  /**
+   * The schedule for [patientId] as it stands, which is what a booking reads. A screen passes the
+   * ids of the verified doses [awaiting] the nurse's equivalence: those and the reported doses
+   * (rule
+   * 1) are then read as the schedule dose each would count as, so a dose the child has shows as
+   *    verified or [Standing.AwaitingVerification] rather than due, and the next visit is worked
+   *    out from there.
+   */
+  suspend fun evaluate(patientId: String, awaiting: Set<String>? = null): Schedule {
     val plans = loaded ?: loadPlans().also { loaded = it }
     val patient =
       repository.get("Patient", patientId) as? Patient
@@ -136,14 +149,26 @@ class ScheduleService(
 
     val planned = plans.infantSchedule.action.map { Planned(it) }
     val readings = planned.associateWith { runCatching { it.read(birthDate) } }
+    val due = readings.values.mapNotNull { it.getOrNull() }.map { it.code to it.due }
+    suspend fun assumedCodes(rule: String, take: (Resource) -> Boolean): Set<String> =
+      if (awaiting == null) emptySet()
+      else
+        verdicts
+          .filterValues { it == rule }
+          .keys
+          .filter(take)
+          .flatMap { scheduleCodesOf(it.toJson(), due, birthDate) }
+          .toSet()
+    val reportedCodes = assumedCodes(REPORTED) { true } - countedCodes.toSet()
+    val matchedCodes =
+      assumedCodes(UNMAPPED) { dose -> dose.id?.let { it in awaiting.orEmpty() } == true }
+    val assumed = countedCodes + reportedCodes + matchedCodes
     val sound =
       planned.filter { plan ->
         val reading = readings.getValue(plan).getOrNull() ?: return@filter false
-        standing(plans, patient, plan, reading, countedCodes, emptySet()) !is
-          Standing.CouldNotEvaluate
+        standing(plans, patient, plan, reading, assumed, emptySet()) !is Standing.CouldNotEvaluate
       }
-    val (visit, nextVisit) =
-      nextVisit(sound.map { readings.getValue(it).getOrThrow() }, countedCodes)
+    val (visit, nextVisit) = nextVisit(sound.map { readings.getValue(it).getOrThrow() }, assumed)
     return Schedule(
       patientId = patientId,
       birthDate = birthDate,
@@ -158,8 +183,11 @@ class ScheduleService(
                 EpiDose(it.code, it.display),
                 it.age,
                 it.due,
-                if (plan in sound) standing(plans, patient, plan, it, countedCodes, nextVisit)
-                else Standing.CouldNotEvaluate("A condition could not be evaluated."),
+                when {
+                  plan !in sound -> Standing.CouldNotEvaluate("A condition could not be evaluated.")
+                  it.code in reportedCodes -> Standing.AwaitingVerification
+                  else -> standing(plans, patient, plan, it, assumed, nextVisit)
+                },
                 it.supportedBy,
               )
             },
@@ -261,6 +289,33 @@ class ScheduleService(
       dose.text("id").orEmpty(),
       listOfNotNull(name, date).joinToString(", "),
       dose.scheduleCodes(),
+    )
+  }
+
+  /**
+   * [dose]'s schedule codes, or the one its product counts as by the antigen table when it has
+   * none.
+   */
+  private suspend fun scheduleCodesOf(
+    dose: JsonObject,
+    due: List<Pair<String, LocalDate>>,
+    birthDate: LocalDate,
+  ): List<String> {
+    dose
+      .scheduleCodes()
+      .takeIf { it.isNotEmpty() }
+      ?.let {
+        return it
+      }
+    val product =
+      dose.codings().firstOrNull { it.text("system") == ScanTransactions.PRODUCT_SYSTEM }
+    val given =
+      dose.text("occurrenceDateTime")?.take(10)?.let { runCatching { LocalDate.parse(it) } }
+    val table = antigens ?: loadAntigens().also { antigens = it }
+    return listOfNotNull(
+      product?.text("code")?.let { code ->
+        given?.getOrNull()?.let { table.doseFor(code, it, due, birthDate) }
+      }
     )
   }
 

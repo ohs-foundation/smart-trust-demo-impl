@@ -21,6 +21,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
@@ -28,6 +29,7 @@ import dev.ohs.trustdemo.onesa.data.schedule.DisplayOnlyRow
 import dev.ohs.trustdemo.onesa.data.schedule.DisplayOnlyRows
 import dev.ohs.trustdemo.onesa.data.schedule.Schedule
 import dev.ohs.trustdemo.onesa.data.schedule.ScheduleService
+import dev.ohs.trustdemo.onesa.data.verification.DoseMatchService
 import dev.ohs.trustdemo.onesa.data.verification.ReferralInbox
 import dev.ohs.trustdemo.onesa.data.verification.SentReferral
 import dev.ohs.trustdemo.onesa.feature.group.profile.GroupProfileViewModel
@@ -46,17 +48,27 @@ import dev.ohs.trustdemo.onesa.ui.SectionCard
 import dev.ohs.trustdemo.onesa.ui.Status
 import dev.ohs.trustdemo.onesa.ui.theme.OnesaColors
 import dev.ohs.trustdemo.onesa.ui.theme.Tone
+import kotlin.time.Clock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.todayIn
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
 
-/** The national schedule evaluated for one patient; [failed] when it could not be. */
-class PatientScheduleViewModel(patientId: String, service: ScheduleService) : ViewModel() {
+/**
+ * The national schedule evaluated for one patient, with the doses still waiting for the nurse read
+ * as the doses they would count as; [failed] when it could not be.
+ */
+class PatientScheduleViewModel(
+  patientId: String,
+  service: ScheduleService,
+  matching: DoseMatchService,
+) : ViewModel() {
   private val _schedule = MutableStateFlow<Schedule?>(null)
   val schedule: StateFlow<Schedule?> = _schedule.asStateFlow()
   private val _failed = MutableStateFlow(false)
@@ -65,7 +77,8 @@ class PatientScheduleViewModel(patientId: String, service: ScheduleService) : Vi
   init {
     viewModelScope.launch {
       try {
-        _schedule.value = service.evaluate(patientId)
+        val awaiting = matching.unmatched(patientId).map { it.id }.toSet()
+        _schedule.value = service.evaluate(patientId, awaiting)
       } catch (e: CancellationException) {
         throw e
       } catch (_: Exception) {
@@ -93,9 +106,10 @@ fun PatientScheduleTab(patientId: String) {
   val schedule by viewModel.schedule.collectAsStateWithLifecycle()
   val failed by viewModel.failed.collectAsStateWithLifecycle()
   val upcoming by produceState(emptyList<DisplayOnlyRow>()) { value = DisplayOnlyRows.load() }
+  val today = remember { Clock.System.todayIn(TimeZone.currentSystemDefault()) }
   when {
     failed -> AlertCard(null, stringResource(Res.string.schedule_could_not_load), Tone.Danger)
-    else -> schedule?.let { ScheduleCard(it, upcoming) } ?: CircularProgressIndicator()
+    else -> schedule?.let { ScheduleCard(it, today, upcoming) } ?: CircularProgressIndicator()
   }
 }
 

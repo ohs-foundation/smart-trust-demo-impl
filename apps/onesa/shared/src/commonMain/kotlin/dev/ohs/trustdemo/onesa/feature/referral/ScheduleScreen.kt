@@ -179,7 +179,7 @@ fun ScheduleContent(
     },
     sideWide = true,
     side = {
-      schedule?.let { ScheduleCard(it, upcoming) }
+      schedule?.let { ScheduleCard(it, today, upcoming) }
       SectionCard(
         modifier = if (waiting != null) Modifier.alpha(DISABLED_ALPHA) else Modifier,
         title = stringResource(Res.string.booking_title),

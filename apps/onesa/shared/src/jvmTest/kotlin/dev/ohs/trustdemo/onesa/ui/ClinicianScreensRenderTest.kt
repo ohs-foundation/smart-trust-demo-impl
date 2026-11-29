@@ -534,7 +534,16 @@ class ClinicianScreensRenderTest {
       modules(
         module {
           single { ScheduleService(repository, { plans() }) { visitDay } }
-          viewModel { (patientId: String) -> PatientScheduleViewModel(patientId, get()) }
+          single {
+            DoseMatchService(
+              repository,
+              { null },
+              HttpClient(MockEngine { error("") }),
+              "",
+              { true },
+            )
+          }
+          viewModel { (patientId: String) -> PatientScheduleViewModel(patientId, get(), get()) }
         }
       )
     }

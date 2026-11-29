@@ -84,6 +84,43 @@ class ScheduleTest {
   }
 
   @Test
+  fun onScreenTheReportedBirthDosesAwaitVerificationAndTheSixWeekDosesAreNext() = runTest {
+    child()
+    dose("hepb", false, product, date = BIRTH)
+    dose("bcg", false, ScanTransactions.PRODUCT_SYSTEM to "a3K3X000006MiisUAC", date = BIRTH)
+
+    val shown = service.evaluate("somsak", awaiting = emptySet())
+    val booked = service.evaluate("somsak")
+
+    assertEquals(LocalDate.parse("2025-12-09"), shown.visit)
+    assertEquals(
+      listOf(
+        Standing.AwaitingVerification,
+        Standing.AwaitingVerification,
+        Standing.Due(LocalDate.parse("2025-12-09")),
+        Standing.Due(LocalDate.parse("2025-12-09")),
+        Standing.Due(LocalDate.parse("2025-12-09")),
+        Standing.NotYet(LocalDate.parse("2026-07-28")),
+      ),
+      shown.items.map { it.standing },
+    )
+    assertEquals(LocalDate.parse("2025-11-14"), booked.visit)
+    assertEquals(Standing.Due(LocalDate.parse(BIRTH)), booked.items.first().standing)
+  }
+
+  @Test
+  fun onScreenADoseAwaitingTheNursesEquivalenceCountsAsItsScheduleDose() = runTest {
+    child()
+    dose("hepb", true, product, date = BIRTH)
+
+    fun hepB(schedule: Schedule) = schedule.items.single { it.id == "hepb-birth" }.standing
+
+    assertEquals(Standing.Complete, hepB(service.evaluate("somsak", awaiting = setOf("hepb"))))
+    assertEquals(Standing.Due(LocalDate.parse(BIRTH)), hepB(service.evaluate("somsak", emptySet())))
+    assertEquals(Standing.Due(LocalDate.parse(BIRTH)), hepB(service.evaluate("somsak")))
+  }
+
+  @Test
   fun dt03Rule2AVerifiedDoseWithNoScheduleCodeIsUnmapped() = runTest {
     child()
     dose("unmapped", true, product)

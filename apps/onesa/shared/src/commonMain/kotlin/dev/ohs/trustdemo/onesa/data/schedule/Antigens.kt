@@ -39,16 +39,29 @@ class Antigens(
    * The code of the [schedule] dose that [product], given on [given], counts as: the one with the
    * same antigens due by then, by the PlanDefinition's age, and not outgrown. Null when none is.
    */
-  fun doseFor(product: String, given: LocalDate, schedule: Schedule): String? {
+  fun doseFor(product: String, given: LocalDate, schedule: Schedule): String? =
+    doseFor(
+      product,
+      given,
+      schedule.items.mapNotNull { item -> item.dueDate?.let { item.dose.code to it } },
+      schedule.birthDate,
+    )
+
+  /** As above, for a child born on [birthDate] whose schedule doses fall [due] on these days. */
+  fun doseFor(
+    product: String,
+    given: LocalDate,
+    due: List<Pair<String, LocalDate>>,
+    birthDate: LocalDate,
+  ): String? {
     val antigens = products[product] ?: return null
-    return schedule.items
-      .mapNotNull { item -> item.dueDate?.let { item.dose.code to it } }
-      .filter { (code, due) ->
+    return due
+      .filter { (code, day) ->
         val dose = doses[code] ?: return@filter false
-        val latest = dose.latestAgeDays?.let { schedule.birthDate.plus(it, DateTimeUnit.DAY) }
-        dose.antigens == antigens && given >= due && (latest == null || given <= latest)
+        val latest = dose.latestAgeDays?.let { birthDate.plus(it, DateTimeUnit.DAY) }
+        dose.antigens == antigens && given >= day && (latest == null || given <= latest)
       }
-      .maxByOrNull { (_, due) -> due }
+      .maxByOrNull { (_, day) -> day }
       ?.first
   }
 

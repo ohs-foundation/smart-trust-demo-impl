@@ -72,6 +72,7 @@ import dev.ohs.trustdemo.onesa.generated.resources.profile_tab_schedule
 import dev.ohs.trustdemo.onesa.generated.resources.profile_temporary_id
 import dev.ohs.trustdemo.onesa.generated.resources.profile_verified_count
 import dev.ohs.trustdemo.onesa.generated.resources.profile_window
+import dev.ohs.trustdemo.onesa.generated.resources.schedule_awaiting_verification
 import dev.ohs.trustdemo.onesa.generated.state.AllergyReactionState
 import dev.ohs.trustdemo.onesa.generated.state.PatientAllergyState
 import dev.ohs.trustdemo.onesa.generated.state.PatientConditionState
@@ -130,8 +131,8 @@ fun PatientProfileScreen(
   onAddClinicalData: () -> Unit,
   showHeader: Boolean = true,
   onOpenPatient: (String) -> Unit = {},
-) {
   saved: RegistrationSummary? = null,
+) {
   val viewModel =
     koinViewModel<PatientProfileViewModel>(key = patientId) { parametersOf(patientId) }
   val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -189,8 +190,8 @@ fun PatientProfileScreen(
         else -> emptyList()
       },
     recordedStale = recordedStale,
-    schedule = { PatientScheduleTab(patientId) },
     saved = saved,
+    schedule = { PatientScheduleTab(patientId) },
     referrals = { PatientReferralsTab(patientId) },
     household = { PatientHouseholdTab(s.context?.groupId, onOpenPatient) },
   )
@@ -205,8 +206,8 @@ fun PatientProfileContent(
   topBar: @Composable () -> Unit,
   actions: List<Action>,
   recordedStale: Boolean = false,
-  schedule: @Composable () -> Unit = {},
   saved: RegistrationSummary? = null,
+  schedule: @Composable () -> Unit = {},
   referrals: @Composable () -> Unit = {},
   household: @Composable () -> Unit = {},
 ) {
@@ -241,14 +242,15 @@ fun PatientProfileContent(
       )
     },
     side = {
-      NextDoses(state.visit, today)
-      Visit(state.visit)
+      val awaiting = context?.referralStatus == "active"
+      NextDoses(state.visit, today, awaiting)
+      Visit(state.visit, awaiting)
     },
     actions = actions.takeIf { it.isNotEmpty() }?.let { { PrimaryActionBar(it) } },
   ) {
+    saved?.let { RegistrationSavedNotice(it) }
     PillTabs(tabs.map { stringResource(it) }, tab.ordinal, { onTab(ProfileTab.entries[it]) })
     if (recordedStale) NoteLine(stringResource(Res.string.list_stale))
-    saved?.let { RegistrationSavedNotice(it) }
     when (tab) {
       ProfileTab.Overview -> Overview(state)
       ProfileTab.Doses -> Doses(state)
@@ -377,12 +379,16 @@ private fun Doses(state: ProfileUiState) {
   }
 }
 
+/** The booked doses; while the child's cards wait for the nurse, none can be, and it says so. */
 @Composable
-private fun NextDoses(visit: BookedVisit?, today: LocalDate) {
+private fun NextDoses(visit: BookedVisit?, today: LocalDate, awaiting: Boolean) {
   SectionCard(title = stringResource(Res.string.profile_next_doses)) {
     if (visit == null || visit.doses.isEmpty()) {
       Text(
-        stringResource(Res.string.profile_no_next_doses),
+        stringResource(
+          if (awaiting) Res.string.schedule_awaiting_verification
+          else Res.string.profile_no_next_doses
+        ),
         style = MaterialTheme.typography.bodyMedium,
         color = OnesaColors.Muted,
       )
@@ -405,13 +411,15 @@ private fun NextDoses(visit: BookedVisit?, today: LocalDate) {
 }
 
 @Composable
-private fun Visit(visit: BookedVisit?) {
+private fun Visit(visit: BookedVisit?, awaiting: Boolean) {
   SectionCard(title = stringResource(Res.string.profile_booked_visit)) {
     val from = visit?.reminderFrom?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
     val to = visit?.reminderTo?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
     if (visit?.reminderId == null || from == null || to == null) {
       Text(
-        stringResource(Res.string.profile_no_visit),
+        stringResource(
+          if (awaiting) Res.string.schedule_awaiting_verification else Res.string.profile_no_visit
+        ),
         style = MaterialTheme.typography.bodyMedium,
         color = OnesaColors.Muted,
       )

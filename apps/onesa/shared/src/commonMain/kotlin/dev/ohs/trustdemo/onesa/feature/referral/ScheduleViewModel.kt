@@ -189,7 +189,7 @@ class ScheduleViewModel(
     val unmatched =
       attempt { matching.unmatched(referral.patientId) }.orEmpty().filter { it.id !in leftUnmapped }
     val choices = if (unmatched.isEmpty()) emptyList() else attempt { matching.choices() }.orEmpty()
-    val schedule = attempt { service.evaluate(referral.patientId) }
+    val schedule = attempt { service.evaluate(referral.patientId, unmatched.map { it.id }.toSet()) }
     val dose = unmatched.firstOrNull()
     val proposal =
       if (dose == null || schedule == null) null

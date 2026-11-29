@@ -288,7 +288,7 @@ internal val viewModelModule = module {
   viewModel { (referralId: String) ->
     ScheduleViewModel(referralId, get(), get(), get(), get(), get(), get())
   }
-  viewModel { (patientId: String) -> PatientScheduleViewModel(patientId, get()) }
+  viewModel { (patientId: String) -> PatientScheduleViewModel(patientId, get(), get()) }
   viewModel { (patientId: String) -> PatientReferralsViewModel(patientId, get()) }
   viewModel { ClinicScheduleViewModel(get()) }
 }
