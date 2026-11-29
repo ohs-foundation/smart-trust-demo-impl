@@ -138,7 +138,7 @@ The debug build trusts `stack/tls/ca.crt`, so `make stack-up` comes first. Sign 
 
 | Command | Does |
 | --- | --- |
-| `reset` | both countries to the starting state, Somsak registered with his Hep B and BCG doses (J1 done, no cards issued); registers the webhook. `--before-j1` leaves him not yet entered, to run J1 live |
+| `reset` | both countries to the starting state, Somsak registered with his Hep B and BCG doses and a signed card for each (J1 done); registers the webhook. `--before-j1` leaves him not yet entered, to run J1 live |
 | `status` | the current step, worked out from the records (`--current` prints only it) |
 | `journeys` | each app's box with its journeys, live from the records; also heads `status` |
 | `inspect [J1\|J2\|J3a\|J3b\|Year\|J4.0\|J4.1]` | the records behind the current or named step (`--json` in full) |
@@ -165,7 +165,7 @@ Start with `make stack-up && trust-demo reset` (or on a server, [docs/deploy.md]
 
 | Step | Do | Test QR | CLI shows |
 | --- | --- | --- | --- |
-| J1 | Dr Anan, Facility Client: enter Somsak's discharge (birth and doses dated 70 days before the reset day: the reset day is the IG's J3, when Somsak is 10 weeks old), open Print: the issuer signs each dose's card on first print | | `status` moves to J2 once the doses exist; `qr somsak-hepb` and `somsak-bcg` work once the cards are printed (before that: "print the cards in J1 first") |
+| J1 | Done by `reset`, cards included: Print lists both as issued. To run it live, `reset --before-j1`, then Dr Anan, Facility Client: enter Somsak's discharge (birth and doses dated 70 days before the reset day: the reset day is the IG's J3, when Somsak is 10 weeks old), open Print: the issuer signs each dose's card on first print | | `status` moves to J2 once the doses exist; `qr somsak-hepb` and `somsak-bcg` work straight after `reset`, and after `reset --before-j1` once the cards are printed (before that: "print the cards in J1 first") |
 | J2 | Vilay, Onesa app, phone offline: scan a card, register the household, refer Somsak | `trust-demo qr somsak-hepb`, `somsak-bcg` | `inspect J2`: household, Somsak, referral |
 | J3a | Chanthason, tablet: open the referral, scan the cards, verify | the same two cards | `inspect J3a`: verification Provenances |
 | J3b | Chanthason: match the doses to the Onesa schedule (the 6-week doses are overdue at 10 weeks), book the next visit | | `inspect J3b`: ConceptMap entry, schedule |
