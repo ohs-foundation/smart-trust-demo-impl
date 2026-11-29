@@ -302,7 +302,10 @@ fun HomeScreen(
           referrals = referrals.orEmpty(),
           place = rememberPlace(),
           selected = openReferral,
-          onSelect = { selectedReferral = it },
+          onSelect = {
+            selectedReferral = it
+            onOpenReferral(it)
+          },
         )
       HomeDestination.SentReferrals -> SentReferralsScreen()
       HomeDestination.Patients -> PatientListScreen(onPatientClick = onOpenPatient)

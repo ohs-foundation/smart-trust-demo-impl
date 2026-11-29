@@ -67,7 +67,8 @@ fun InboxToday(today: LocalDate, network: String) {
 
 /**
  * The clinician's referral inbox: each child referred to this clinic, urgent ones first and marked,
- * with the one [selected] for "Open Referral" outlined when there is more than one.
+ * with the one [selected] for "Open Referral" outlined when there is more than one. Tapping a
+ * referral selects it and opens it, as "Open Referral" does.
  */
 @Composable
 fun ReferralInboxContent(
