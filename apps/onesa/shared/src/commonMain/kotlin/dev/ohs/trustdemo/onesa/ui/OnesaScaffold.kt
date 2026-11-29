@@ -22,9 +22,14 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -38,7 +43,8 @@ import dev.ohs.trustdemo.onesa.ui.theme.OnesaColors
  * The frame of every Onesa screen: [topBar], an optional [banner] under it, the blocks of [content]
  * on the slate background, and [actions] pinned at the bottom. On a tablet the [side] blocks sit in
  * a column beside the main ones (the wider of the two when [sideWide]); on a phone they follow
- * them.
+ * them. Without [actions] the content keeps clear of the navigation bar itself, as the action bar
+ * otherwise does.
  */
 @Composable
 fun OnesaScaffold(
@@ -55,7 +61,12 @@ fun OnesaScaffold(
   Column(modifier.fillMaxSize().background(OnesaColors.Bg)) {
     topBar()
     banner?.invoke()
-    Box(Modifier.weight(1f).fillMaxWidth()) {
+    val sides =
+      if (actions == null) WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal
+      else WindowInsetsSides.Horizontal
+    Box(
+      Modifier.weight(1f).fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(sides))
+    ) {
       SplitBlocks(Modifier.fillMaxSize(), side, sideWide, scroll, content = content)
       Box(Modifier.align(Alignment.BottomCenter)) { snackbarHost() }
     }
