@@ -30,6 +30,7 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.test.runTest
@@ -124,6 +125,33 @@ class UserContextViewModelTest {
     assertEquals(UserContextState.NoRole, unknown.state.value)
     assertEquals(UserContextState.NoRole, noPractitioner.state.value)
     assertEquals(listOf<String?>("Bearer token-1"), requests)
+  }
+
+  @Test
+  fun aRoleWorkedOutForOneUserIsNeverSavedOnTheNextUsersSession() = runTest {
+    val bounmy =
+      session("Patient/TrustDemoBounmyPatient")
+        .copy(user = UserInfo(subject = "bounmy", fhirUser = "Patient/TrustDemoBounmyPatient"))
+    val vilay =
+      session("Practitioner/TrustDemoVilay")
+        .copy(user = UserInfo(subject = "vilay", fhirUser = "Practitioner/TrustDemoVilay"))
+    val store = FakeSessionStore(bounmy)
+    val switched = CompletableDeferred<Unit>()
+    val viewModel =
+      UserContextViewModel(
+        { null },
+        store,
+        resetSync = {
+          store.save(vilay)
+          switched.complete(Unit)
+        },
+        freshSession = { store.session.value },
+      )
+
+    viewModel.resolve().join()
+
+    switched.await()
+    assertEquals(vilay, store.session.value)
   }
 
   private companion object {

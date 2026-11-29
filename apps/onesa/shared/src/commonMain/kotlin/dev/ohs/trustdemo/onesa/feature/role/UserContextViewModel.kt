@@ -43,7 +43,9 @@ sealed interface UserContextState {
  * member; a Practitioner, or none, is staff whose role the server resolves from their
  * PractitionerRoles; anything else has no role. The context is resolved once per session and stored
  * on it, so later launches and background syncs work offline. A fetch means a new sign-in, which
- * restarts sync from scratch: the download cursors belong to whoever signed in before.
+ * restarts sync from scratch: the download cursors belong to whoever signed in before. A role is
+ * stored only on the session of the user it was worked out for: another user may have signed in
+ * meanwhile, and their syncs would otherwise run with this user's role.
  */
 internal class UserContextViewModel(
   private val fetchStaffContext: suspend (accessToken: String) -> UserContext?,
@@ -67,7 +69,9 @@ internal class UserContextViewModel(
           contextOf(session)
             ?.also {
               resetSync()
-              store.session.value?.let { current -> store.save(current.copy(context = it)) }
+              store.session.value
+                ?.takeIf { current -> current.user.subject == session.user.subject }
+                ?.let { current -> store.save(current.copy(context = it)) }
             }
             ?.let(UserContextState::Ready) ?: UserContextState.NoRole
         } catch (e: CancellationException) {
