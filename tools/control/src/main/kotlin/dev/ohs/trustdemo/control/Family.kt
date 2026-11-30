@@ -47,7 +47,7 @@ class Families(
 ) {
   /**
    * A login added for a [group]'s participants carries the group, so its reset deletes it; a group
-   * that is not set up is refused.
+   * that is not set up, or a parent its facility does not manage, is refused.
    */
   suspend fun add(patientId: String, username: String, group: CodelabGroup? = null): FamilyLogin {
     group?.let {
@@ -56,6 +56,15 @@ class Families(
     val patient =
       onesa.search("Patient", mapOf("_id" to patientId)).firstOrNull()
         ?: throw CliktError("Patient/$patientId is not on Onesa — register the household first")
+    group?.let {
+      val facility = Scope.of(it).facility
+      val managing = patient.fields()["managingOrganization"]?.jsonObject?.text("reference")
+      if (managing != facility) {
+        throw CliktError(
+          "Patient/$patientId is managed by $managing, not group ${it.number}'s $facility"
+        )
+      }
+    }
     val household = household(patientId, patient.fields())
     if (keycloak.usernameTaken(username)) {
       throw CliktError("Keycloak already has a user named $username")

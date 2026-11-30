@@ -24,6 +24,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
@@ -38,8 +39,9 @@ class FamilyTest {
   private val hapi =
     FakeStoryHapi(
       listOf(
-        parent("Mother", "Nina", "Kimani", "RpMother"),
-        parent("Father", "Juma", "Kimani", "RpFather"),
+        parent("Mother", "Nina", "Kimani", "RpMother")
+          .managedBy("Organization/TrustDemoLomaruDhc-g1"),
+        parent("Father", "Juma", "Kimani", "RpFather").managedBy("Organization/TrustDemoLomaruDhc"),
         relatedPerson("RpMother", "Kid"),
         relatedPerson("RpFather", "Kid"),
         buildJsonObject {
@@ -182,6 +184,26 @@ class FamilyTest {
   }
 
   @Test
+  fun aFamilyLoginForAParentOutsideTheGroupIsRefused() = runTest {
+    val keycloak = FakeKeycloak()
+    val groups = groups(keycloak)
+    groups.add(1, LocalDate.of(2026, 11, 14))
+    val seeded = keycloak.usernames
+
+    val refusal =
+      assertFailsWith<CliktError> {
+        Families(hapi.server, keycloak.admin, SHARED, groups).add("Father", "juma", CodelabGroup(1))
+      }
+
+    assertEquals(
+      "Patient/Father is managed by Organization/TrustDemoLomaruDhc, " +
+        "not group 1's Organization/TrustDemoLomaruDhc-g1",
+      refusal.message,
+    )
+    assertEquals(seeded, keycloak.usernames)
+  }
+
+  @Test
   fun aFamilyLoginForAGroupNotSetUpIsRefused() = runTest {
     val keycloak = FakeKeycloak()
     val families = Families(hapi.server, keycloak.admin, SHARED, groups(keycloak))
@@ -200,6 +222,9 @@ class FamilyTest {
       keycloak.admin,
       SHARED,
     )
+
+  private fun JsonObject.managedBy(facility: String) =
+    JsonObject(this + ("managingOrganization" to buildJsonObject { put("reference", facility) }))
 
   private fun relatedPerson(id: String, child: String) = buildJsonObject {
     put("resourceType", "RelatedPerson")
