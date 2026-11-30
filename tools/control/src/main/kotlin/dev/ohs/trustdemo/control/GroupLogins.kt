@@ -41,13 +41,21 @@ class GroupLogins(
   private val keycloak: KeycloakAdmin,
   private val password: String,
 ) {
-  /** Creates the group's missing logins, then links its Practitioners to them. */
+  /**
+   * Creates the group's missing logins, then links its Practitioners to them. A login name held by
+   * a user not tagged with the group is refused before any login is written.
+   */
   suspend fun ensure(group: CodelabGroup) {
-    group.logins.forEach { (persona, username) ->
-      if (!keycloak.usernameTaken(username)) {
-        keycloak.create(user(group, persona, username))
+    val own = keycloak.codelabGroups()[group.number].orEmpty()
+    val missing = group.logins.filterValues { it !in own }
+    missing.values
+      .firstOrNull { keycloak.usernameTaken(it) }
+      ?.let {
+        throw CliktError(
+          "Keycloak already has a user named $it that is not group ${group.number}'s"
+        )
       }
-    }
+    missing.forEach { (persona, username) -> keycloak.create(user(group, persona, username)) }
     link(group)
   }
 

@@ -15,8 +15,10 @@
  */
 package dev.ohs.trustdemo.control
 
+import com.github.ajalt.clikt.core.CliktError
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -104,6 +106,33 @@ class GroupLoginsTest {
 
     assertEquals(ids, keycloak.users.map { it.text("id") })
     assertEquals(keycloak.idOf("vilay2"), keycloakIds("Practitioner/TrustDemoVilay-g2").single())
+  }
+
+  @Test
+  fun aLoginNameTakenOutsideTheGroupIsRefused() = runTest {
+    listOf(null, "3").forEach { tag ->
+      val taken = FakeKeycloak()
+      taken.admin.create(
+        buildJsonObject {
+          put("username", "bounmy2")
+          tag?.let {
+            put(
+              "attributes",
+              buildJsonObject { put("codelabGroup", JsonArray(listOf(JsonPrimitive(it)))) },
+            )
+          }
+        }
+      )
+
+      val refusal =
+        assertFailsWith<CliktError> { GroupLogins(hapi.server, taken.admin, SHARED).ensure(group) }
+
+      assertEquals(
+        "Keycloak already has a user named bounmy2 that is not group 2's",
+        refusal.message,
+      )
+      assertEquals(listOf("bounmy2"), taken.usernames, "tagged $tag")
+    }
   }
 
   @Test

@@ -389,7 +389,10 @@ class ResetTest {
     val skipped = codelab.reset.run(today)
 
     assertEquals(
-      listOf("Skipped group 9: Keycloak has no vilay9, chanthason9, bounmy9, khamla9"),
+      listOf(
+        "Skipped group 9: Keycloak has no vilay9, chanthason9, bounmy9, khamla9 — " +
+          "run `trust-demo groups add` to complete it"
+      ),
       skipped,
     )
     assertEquals(start, codelab.hapi.stored)

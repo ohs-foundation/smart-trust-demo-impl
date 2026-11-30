@@ -46,7 +46,7 @@ class CodelabGroupsTest {
 
   @Test
   fun aLaterAddContinues() = runTest {
-    (1..10).forEach { tagged("seed$it", it) }
+    (1..10).forEach { loggedIn(CodelabGroup(it)) }
 
     assertEquals(listOf(11, 12, 13, 14, 15), groups.add(5, today))
   }
@@ -54,11 +54,30 @@ class CodelabGroupsTest {
   @Test
   fun aGroupWithoutLoginsIsCompletedByTheNextAdd() = runTest {
     groups.seed(CodelabGroup(3), today)
-    (1..2).forEach { tagged("seed$it", it) }
+    (1..2).forEach { loggedIn(CodelabGroup(it)) }
 
     assertEquals(listOf(3), groups.add(1, today))
     assertEquals(CodelabGroup(3).logins.values.toList(), keycloak.admin.codelabGroups().getValue(3))
   }
+
+  @Test
+  fun aGroupMissingSomeLoginsIsCompletedFirstWithOneSomsak() = runTest {
+    val half = CodelabGroup(1)
+    groups.seed(half, today)
+    tagged(half.logins.getValue(Persona.CHW), 1)
+    loggedIn(CodelabGroup(2))
+
+    assertEquals(listOf(1, 3), groups.add(2, today))
+    assertEquals(half.logins.values.toSet(), keycloak.admin.codelabGroups().getValue(1).toSet())
+    assertEquals(1, medplum.records("Patient", half.hospitalNumber))
+    assertEquals(2, medplum.records("DocumentReference", half.hospitalNumber))
+  }
+
+  private suspend fun loggedIn(group: CodelabGroup) =
+    group.logins.values.forEach { tagged(it, group.number) }
+
+  private fun FakeMedplum.records(type: String, hospitalNumber: String) =
+    stored.values.count { it.text("resourceType") == type && it.hasIdentifier(hospitalNumber) }
 
   private suspend fun tagged(username: String, number: Int) {
     keycloak.admin.create(

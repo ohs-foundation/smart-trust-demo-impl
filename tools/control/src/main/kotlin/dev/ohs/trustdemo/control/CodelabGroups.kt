@@ -29,17 +29,22 @@ class CodelabGroups(
   private val ananPassword: String,
 ) {
   /**
-   * Seeds [count] new groups numbered after the highest existing one and gives each its logins,
+   * Completes the groups a login is tagged with but whose seeded logins are not all there, then
+   * seeds new groups numbered after the highest tagged one, [count] in all. Each gets its logins
    * last, so a group whose seed failed keeps no logins and its number is reused by the next add.
    */
   suspend fun add(count: Int, today: LocalDate): List<Int> {
     if (count < 1) throw CliktError("Add at least one group, not ")
-    val first = (keycloak.codelabGroups().keys.maxOrNull() ?: 0) + 1
-    return (first until first + count).toList().onEach {
-      val group = CodelabGroup(it)
-      seed(group, today)
-      logins.ensure(group)
-    }
+    val tagged = tagged()
+    val unfinished = tagged.filterValues { it.isNotEmpty() }.keys.take(count)
+    val first = (tagged.keys.maxOfOrNull { it.number } ?: 0) + 1
+    val fresh = (first until first + count - unfinished.size).map(::CodelabGroup)
+    return (unfinished + fresh)
+      .onEach {
+        seed(it, today)
+        logins.ensure(it)
+      }
+      .map { it.number }
   }
 
   /** Writes the group's records on both servers; seeding is an upsert, so repeating it is safe. */

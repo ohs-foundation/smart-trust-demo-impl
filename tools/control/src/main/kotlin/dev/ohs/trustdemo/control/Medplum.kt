@@ -317,11 +317,13 @@ class MedplumAdmin(
   /**
    * Writes Somsak's J1 records as the facility client does: his patient record, his two birth doses
    * [days] after the IG's dates, and a signed card for each, all filed under the hospital. A
-   * [group]'s Somsak is its own numbered patient, filed under the group's hospital and tagged.
+   * [group]'s Somsak is its own numbered patient, filed under the group's hospital and tagged, and
+   * is left alone when his hospital number is already there.
    */
   suspend fun seedJ1(ig: List<Resource>, days: Long, group: CodelabGroup? = null) {
     fun owned(id: String) = group?.id(id) ?: id
     val hospital = "Organization/${checkNotNull(findByIgId("Organization", owned(HOSPITAL))).id()}"
+    if (group != null && registered(hospital, group.hospitalNumber)) return
     val anan = "Practitioner/${checkNotNull(findByIgId("Practitioner", owned(ANAN))).id()}"
     val location =
       "Location/${checkNotNull(findByIgId("Location", owned(HOSPITAL_LOCATION_ID))).id()}"
@@ -373,6 +375,15 @@ class MedplumAdmin(
         create("DocumentReference", card(hospital, hospitalNumber, doseId, hc1, group))
       }
   }
+
+  private suspend fun registered(hospital: String, hospitalNumber: String) =
+    search(
+        "Patient",
+        "_project" to project(),
+        "_compartment" to hospital,
+        "identifier" to "$HOSPITAL_NUMBER_SYSTEM|$hospitalNumber",
+      )
+      .isNotEmpty()
 
   /** A printed card as the facility client stores it: its HC1 text, filed by hospital number. */
   private suspend fun card(

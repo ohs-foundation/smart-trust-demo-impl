@@ -111,7 +111,8 @@ class Reset(
       complete.forEach { groups?.reseed(it.key, today) }
     }
     return incomplete.map { (skipped, missing) ->
-      "Skipped group ${skipped.number}: Keycloak has no ${missing.joinToString(", ")}"
+      "Skipped group ${skipped.number}: Keycloak has no ${missing.joinToString(", ")} — " +
+        "run `trust-demo groups add` to complete it"
     }
   }
 
