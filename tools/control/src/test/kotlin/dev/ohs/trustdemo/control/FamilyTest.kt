@@ -16,6 +16,8 @@
 package dev.ohs.trustdemo.control
 
 import com.github.ajalt.clikt.core.CliktError
+import com.github.ajalt.clikt.core.UsageError
+import java.time.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
@@ -154,15 +156,19 @@ class FamilyTest {
   @Test
   fun aFamilyLoginAddedInAGroupCarriesIt() = runTest {
     val keycloak = FakeKeycloak()
-    val families = Families(hapi.server, keycloak.admin, SHARED)
+    val groups = groups(keycloak)
+    val families = Families(hapi.server, keycloak.admin, SHARED, groups)
+    groups.add(1, LocalDate.of(2026, 11, 14))
+    val seeded = keycloak.users.size
 
-    families.add("Mother", "nina", CodelabGroup(3))
+    families.add("Mother", "nina", CodelabGroup(1))
     families.add("Father", "juma")
 
-    assertEquals(mapOf(3 to listOf("nina")), keycloak.admin.codelabGroups())
+    assertEquals(mapOf(1 to CodelabGroup(1).logins.values + "nina"), keycloak.admin.codelabGroups())
+    assertEquals(listOf("nina", "juma"), keycloak.usernames.drop(seeded))
     assertEquals(
       listOf("Patient/Mother", "Patient/Father"),
-      keycloak.users.map {
+      keycloak.users.drop(seeded).map {
         it
           .getValue("attributes")
           .jsonObject
@@ -174,6 +180,26 @@ class FamilyTest {
       },
     )
   }
+
+  @Test
+  fun aFamilyLoginForAGroupNotSetUpIsRefused() = runTest {
+    val keycloak = FakeKeycloak()
+    val families = Families(hapi.server, keycloak.admin, SHARED, groups(keycloak))
+
+    val refusal = assertFailsWith<UsageError> { families.add("Mother", "nina", CodelabGroup(9)) }
+
+    assertEquals("Group 9 is not set up — run `trust-demo groups add`", refusal.message)
+    assertTrue(keycloak.users.isEmpty())
+  }
+
+  private fun groups(keycloak: FakeKeycloak) =
+    CodelabGroups(
+      hapi.server,
+      FakeMedplum().admin,
+      GroupLogins(hapi.server, keycloak.admin, SHARED),
+      keycloak.admin,
+      SHARED,
+    )
 
   private fun relatedPerson(id: String, child: String) = buildJsonObject {
     put("resourceType", "RelatedPerson")

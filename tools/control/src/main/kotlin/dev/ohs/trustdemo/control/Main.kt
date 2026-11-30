@@ -157,6 +157,7 @@ class ResetCommand : StackCommand("reset") {
         groups,
       )
       .run(LocalDate.now(), beforeJ1, codelab)
+      .forEach { echo(it, err = true) }
     echo(
       if (codelab != null) {
         "Reset group ${codelab.number} on HAPI at ${stack.hapiUrl} and Medplum at ${stack.medplumUrl}"
@@ -301,7 +302,12 @@ class FamilyAddCommand : StackCommand("add") {
     val env = StackEnv.load(stackEnv)
     val stack = Stack(env, stackEnv)
     val login =
-      Families(stack.onesa, stack.keycloak, env.require("TRUSTDEMO_USER_PASSWORD"))
+      Families(
+          stack.onesa,
+          stack.keycloak,
+          env.require("TRUSTDEMO_USER_PASSWORD"),
+          codelabGroups(env, stack),
+        )
         .add(patient, username, group?.let(::CodelabGroup))
     echo("Created ${login.username} for ${login.patient}; the wallet will open ${login.household}.")
     echo("It signs in with the shared demo password, TRUSTDEMO_USER_PASSWORD.")

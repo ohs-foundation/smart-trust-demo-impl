@@ -16,7 +16,6 @@
 package dev.ohs.trustdemo.control
 
 import com.github.ajalt.clikt.core.CliktError
-import com.github.ajalt.clikt.core.UsageError
 import dev.ohs.fhir.model.r4.Bundle
 import dev.ohs.fhir.model.r4.Enumeration
 import dev.ohs.fhir.model.r4.Resource
@@ -82,11 +81,19 @@ class Reset(
 ) {
   /**
    * Resets the default demo and every group, whose numbers are read before anything is wiped, or
-   * only [group]. [beforeJ1] leaves out the default demo's Somsak, never a group's.
+   * only [group]. [beforeJ1] leaves out the default demo's Somsak, never a group's. Returns a line
+   * for each tagged group skipped for lacking a seeded login.
    */
-  suspend fun run(today: LocalDate, beforeJ1: Boolean = false, group: CodelabGroup? = null) {
-    if (group != null) return reset(group, today)
-    val existing = groups?.list().orEmpty()
+  suspend fun run(
+    today: LocalDate,
+    beforeJ1: Boolean = false,
+    group: CodelabGroup? = null,
+  ): List<String> {
+    if (group != null) {
+      reset(group, today)
+      return emptyList()
+    }
+    val (complete, incomplete) = groups?.tagged().orEmpty().entries.partition { it.value.isEmpty() }
     val ig = IgResources.all()
     kesaro.preflight()
     onesa.ping()
@@ -101,7 +108,10 @@ class Reset(
       if (!beforeJ1) kesaro.seedJ1(ig, ChronoUnit.DAYS.between(IG_J3, today))
       writeClinicCertificate()
       writeClientId(kesaro.ensureClientApplication(clientOrigin))
-      existing.forEach { groups?.reseed(it, today) }
+      complete.forEach { groups?.reseed(it.key, today) }
+    }
+    return incomplete.map { (skipped, missing) ->
+      "Skipped group ${skipped.number}: Keycloak has no ${missing.joinToString(", ")}"
     }
   }
 
@@ -112,10 +122,7 @@ class Reset(
    */
   private suspend fun reset(group: CodelabGroup, today: LocalDate) {
     val codelab = checkNotNull(groups) { "a group reset needs the codelab groups" }
-    val accounts = kesaro.findAccounts(group)
-    if (accounts == null || group !in codelab.list()) {
-      throw UsageError("Group ${group.number} is not set up — run `trust-demo groups add`")
-    }
+    val accounts = codelab.requireSetUp(group)
     val scope = Scope.of(group)
     val story =
       GROUP_STORY_TYPES.flatMap { onesa.searchScoped(scope, it, mapOf("_count" to PAGE)) }

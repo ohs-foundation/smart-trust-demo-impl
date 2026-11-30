@@ -43,9 +43,16 @@ class Families(
   private val onesa: FhirServer,
   private val keycloak: KeycloakAdmin,
   private val password: String,
+  private val groups: CodelabGroups? = null,
 ) {
-  /** A login added for a [group]'s participants carries the group, so its reset deletes it. */
+  /**
+   * A login added for a [group]'s participants carries the group, so its reset deletes it; a group
+   * that is not set up is refused.
+   */
   suspend fun add(patientId: String, username: String, group: CodelabGroup? = null): FamilyLogin {
+    group?.let {
+      checkNotNull(groups) { "a group's login needs the codelab groups" }.requireSetUp(it)
+    }
     val patient =
       onesa.search("Patient", mapOf("_id" to patientId)).firstOrNull()
         ?: throw CliktError("Patient/$patientId is not on Onesa — register the household first")

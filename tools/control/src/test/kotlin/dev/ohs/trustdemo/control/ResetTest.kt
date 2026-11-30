@@ -97,7 +97,7 @@ private class Codelab {
       keycloak.admin,
       "pw",
     )
-  val families = Families(hapi.server, keycloak.admin, "pw")
+  val families = Families(hapi.server, keycloak.admin, "pw", groups)
   val reset =
     Reset(
       hapi.server,
@@ -373,6 +373,36 @@ class ResetTest {
         .sorted(),
     )
     assertEquals(6, codelab.medplum.stored.keys.count { it.startsWith("DocumentReference/") })
+  }
+
+  @Test
+  fun aFullResetSkipsAGroupWithoutItsLogins() = runTest {
+    val codelab = Codelab()
+    codelab.reset.run(today)
+    codelab.groups.add(2, today)
+    val start = codelab.hapi.stored.toMap()
+    codelab.keycloak.admin.create(
+      Json.parseToJsonElement("""{"username":"stray","attributes":{"codelabGroup":["9"]}}""")
+        .jsonObject
+    )
+
+    val skipped = codelab.reset.run(today)
+
+    assertEquals(
+      listOf("Skipped group 9: Keycloak has no vilay9, chanthason9, bounmy9, khamla9"),
+      skipped,
+    )
+    assertEquals(start, codelab.hapi.stored)
+    assertEquals(
+      listOf(HOSPITAL_NUMBER.substringAfter('|'), "CRH-HN-G1-104377", "CRH-HN-G2-104377"),
+      codelab.medplum.stored.values
+        .filter { it.type() == "Patient" }
+        .map { patient ->
+          patient.identifiers().single { it.startsWith("$HOSPITAL_NUMBER_SYSTEM|") }
+        }
+        .map { it.substringAfter('|') }
+        .sorted(),
+    )
   }
 
   @Test

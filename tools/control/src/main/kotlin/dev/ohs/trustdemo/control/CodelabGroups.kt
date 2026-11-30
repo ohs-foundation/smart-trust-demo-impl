@@ -16,6 +16,7 @@
 package dev.ohs.trustdemo.control
 
 import com.github.ajalt.clikt.core.CliktError
+import com.github.ajalt.clikt.core.UsageError
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
@@ -61,10 +62,31 @@ class CodelabGroups(
     logins.removeAdded(group)
   }
 
+  /**
+   * Refuses [group] unless `groups add` finished it: its hospital and clinic on Medplum and its
+   * four logins. Returns its Medplum accounts.
+   */
+  suspend fun requireSetUp(group: CodelabGroup): List<String> {
+    val accounts = kesaro.findAccounts(group)
+    if (accounts == null || group.missingFrom(keycloak.codelabGroups()).isNotEmpty()) {
+      throw UsageError("Group ${group.number} is not set up — run `trust-demo groups add`")
+    }
+    return accounts
+  }
+
   /** The groups that have logins, in number order. */
   suspend fun list(): List<CodelabGroup> =
     keycloak.codelabGroups().keys.sorted().map { CodelabGroup(it) }
+
+  /** Each group a login is tagged with, in number order, with the seeded logins Keycloak lacks. */
+  suspend fun tagged(): Map<CodelabGroup, List<String>> {
+    val tagged = keycloak.codelabGroups()
+    return tagged.keys.sorted().map(::CodelabGroup).associateWith { it.missingFrom(tagged) }
+  }
 }
+
+private fun CodelabGroup.missingFrom(tagged: Map<Int, List<String>>) =
+  logins.values.filterNot { it in tagged[number].orEmpty() }
 
 /** What a participant needs to sign in to [group], without the password. */
 fun CodelabGroup.describe(): String = buildString {
