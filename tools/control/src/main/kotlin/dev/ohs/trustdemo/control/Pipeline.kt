@@ -21,12 +21,14 @@ import io.ktor.client.request.get
 import io.ktor.client.request.post
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.isSuccess
+import java.io.IOException
 import java.net.ConnectException
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.delay
 
 private val POLL = 5.seconds
-private const val MAX_POLLS = 60
+private const val MAX_POLLS = 36
+private const val STALE = "the dashboard shows deleted records until the next reset"
 
 /**
  * The analytics pipeline behind the dashboard. Its runs only add and update rows, so after a reset
@@ -37,25 +39,31 @@ private const val MAX_POLLS = 60
 class Pipeline(private val url: String, engine: HttpClientEngine) {
   private val client = HttpClient(engine)
 
-  /** What to tell the presenter about the rebuild, or null on a stack without the pipeline. */
-  suspend fun rebuild(): String? =
+  /**
+   * Rebuilds the dashboard's tables, telling [say] when it starts; returns the outcome, or null on
+   * a stack without the pipeline.
+   */
+  suspend fun rebuild(say: (String) -> Unit = {}): String? =
     try {
-      when (val refused = listOf("FULL", "VIEWS").firstOrNull { !run(it) }) {
-        null -> "Rebuilt the dashboard's tables from a full analytics run"
-        else ->
-          "The analytics pipeline refused its $refused run: " +
-            "the dashboard shows deleted records until the next reset"
+      client.get("$url/status")
+      say("Rebuilding the dashboard's tables from a full analytics run")
+      when (val failed = listOf("FULL", "VIEWS").firstOrNull { !run(it) }) {
+        null -> "Rebuilt the dashboard's tables"
+        else -> "The analytics pipeline's $failed run did not succeed: $STALE"
       }
     } catch (_: ConnectException) {
       null
+    } catch (failure: IOException) {
+      "The analytics pipeline did not answer (${failure.message}): $STALE"
     }
 
-  /** Starts a [mode] run once no other is going and waits for it to end; false when refused. */
+  /** Runs [mode] once no other run is going and waits for it; false when refused or failed. */
   private suspend fun run(mode: String): Boolean {
     awaitIdle()
     if (!client.post("$url/run?runMode=$mode").status.isSuccess()) return false
     awaitIdle()
-    return true
+    // The controller serves an error log only while its last run is a failed one.
+    return !client.get("$url/download-error-log").status.isSuccess()
   }
 
   private suspend fun awaitIdle() {

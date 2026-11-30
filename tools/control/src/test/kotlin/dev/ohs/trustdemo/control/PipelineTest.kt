@@ -26,38 +26,51 @@ import kotlin.test.assertNull
 import kotlinx.coroutines.test.runTest
 
 class PipelineTest {
-  @Test
-  fun aRebuildWaitsForEachRunThenRebuildsTheTables() = runTest {
-    val statuses =
-      ArrayDeque(listOf("RUNNING", "IDLE", "RUNNING", "IDLE", "IDLE", "RUNNING", "IDLE"))
-    val calls = mutableListOf<String>()
-    val engine = MockEngine { request ->
-      if (request.method == HttpMethod.Get) {
-        respond("""{"pipelineStatus":"${statuses.removeFirstOrNull() ?: "IDLE"}"}""")
-      } else {
-        calls += "POST ${request.url.parameters["runMode"]} after ${7 - statuses.size} looks"
-        respond("SUCCESS")
+  private fun controller(
+    statuses: List<String>,
+    failed: Set<String> = emptySet(),
+    posts: MutableList<String> = mutableListOf(),
+  ): MockEngine {
+    val queue = ArrayDeque(statuses)
+    var last = ""
+    return MockEngine { request ->
+      when {
+        request.method == HttpMethod.Post -> {
+          last = request.url.parameters["runMode"].orEmpty()
+          posts += "$last after ${statuses.size - queue.size} looks"
+          respond("SUCCESS")
+        }
+        request.url.encodedPath == "/download-error-log" ->
+          if (last in failed) respond("Pipeline execution failed")
+          else respond("", HttpStatusCode.InternalServerError)
+        else -> respond("""{"pipelineStatus":"${queue.removeFirstOrNull() ?: "IDLE"}"}""")
       }
     }
-
-    val said = Pipeline("http://pipeline", engine).rebuild()
-
-    assertEquals(listOf("POST FULL after 2 looks", "POST VIEWS after 5 looks"), calls)
-    assertEquals("Rebuilt the dashboard's tables from a full analytics run", said)
   }
 
   @Test
-  fun aRefusedRunIsReported() = runTest {
-    val engine = MockEngine { request ->
-      if (request.method == HttpMethod.Get) respond("""{"pipelineStatus":"IDLE"}""")
-      else respond("Another pipeline is running.", HttpStatusCode.InternalServerError)
-    }
+  fun aRebuildWaitsForEachRunThenRebuildsTheTables() = runTest {
+    val posts = mutableListOf<String>()
+    val said = mutableListOf<String>()
+    val engine =
+      controller(listOf("RUNNING", "RUNNING", "IDLE", "RUNNING", "IDLE", "IDLE"), posts = posts)
 
-    val said = Pipeline("http://pipeline", engine).rebuild()
+    val outcome = Pipeline("http://pipeline", engine).rebuild { said += it }
+
+    assertEquals(listOf("FULL after 3 looks", "VIEWS after 6 looks"), posts)
+    assertEquals(listOf("Rebuilding the dashboard's tables from a full analytics run"), said)
+    assertEquals("Rebuilt the dashboard's tables", outcome)
+  }
+
+  @Test
+  fun aFailedRunIsReported() = runTest {
+    val outcome =
+      Pipeline("http://pipeline", controller(emptyList(), failed = setOf("FULL"))).rebuild()
 
     assertEquals(
-      "The analytics pipeline refused its FULL run: the dashboard shows deleted records until the next reset",
-      said,
+      "The analytics pipeline's FULL run did not succeed: " +
+        "the dashboard shows deleted records until the next reset",
+      outcome,
     )
   }
 
