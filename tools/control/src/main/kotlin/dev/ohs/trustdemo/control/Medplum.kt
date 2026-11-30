@@ -217,10 +217,24 @@ class MedplumAdmin(
 
   /**
    * Upserts the base records by their IG id, pointing references between them at Medplum's ids. The
-   * Taifafeki profiles go in with snapshots, so Medplum validates records that name them.
+   * Taifafeki profiles go in with snapshots, so Medplum validates records that name them. A [group]
+   * gets only its own numbered, tagged copies of the hospital, clinic, Anan and his roles; the code
+   * systems, profiles and viewer stay shared.
    */
-  suspend fun seedBase(ig: List<Resource>) {
+  suspend fun seedBase(ig: List<Resource>, group: CodelabGroup? = null) {
     val ids = mutableMapOf<String, String>()
+    val owned =
+      ig
+        .filterIsInstance<Organization>()
+        .filter { it.id in listOf(HOSPITAL, CLINIC) }
+        .map(::encode) +
+        ig.filterIsInstance<Practitioner>().filter { it.id == ANAN }.map(::encode) +
+        parse(HOSPITAL_LOCATION) +
+        PRACTITIONER_ROLES.map(::parse)
+    if (group != null) {
+      seed(owned.map { numbered(it, group) }, ids, group)
+      return
+    }
     val snapshots = ProfileSnapshots { url ->
       checkNotNull(search("StructureDefinition", "url" to url).firstOrNull()) {
         "Medplum has no $url"
@@ -236,37 +250,78 @@ class MedplumAdmin(
         ig.filterIsInstance<CodeSystem>().map(::encode) +
         ig.filterIsInstance<ValueSet>().map(::encode) +
         profiles +
-        ig
-          .filterIsInstance<Organization>()
-          .filter { it.id in listOf(HOSPITAL, CLINIC) }
-          .map(::encode) +
-        ig.filterIsInstance<Practitioner>().filter { it.id == ANAN }.map(::encode) +
-        parse(HOSPITAL_LOCATION) +
-        PRACTITIONER_ROLES.map(::parse) +
+        owned +
         ig.filterIsInstance<Device>().filter { it.id == "TrustDemoClinicViewer" }.map(::encode)
+    seed(base, ids, null)
+  }
+
+  private suspend fun seed(
+    base: List<JsonObject>,
+    ids: MutableMap<String, String>,
+    group: CodelabGroup?,
+  ) {
     base.forEach { resource ->
       val igId = resource.getValue("id").jsonPrimitive.content
       val type = resource.getValue("resourceType").jsonPrimitive.content
       val linked = relink(resource, ids)
-      ids["$type/$igId"] = "$type/${upsert(type, igId, linked, owner(type, linked, ids))}"
+      ids["$type/$igId"] = "$type/${upsert(type, igId, linked, owner(type, linked, ids), group)}"
     }
+  }
+
+  /** The group's copy of an owned base record: numbered names, and its facilities identified. */
+  private fun numbered(resource: JsonObject, group: CodelabGroup): JsonObject =
+    when (resource.getValue("resourceType").text()) {
+      "Organization" ->
+        JsonObject(
+          resource +
+            mapOf(
+              "name" to JsonPrimitive("${resource.getValue("name").text()} ${group.number}"),
+              "identifier" to
+                JsonArray(
+                  resource["identifier"]?.jsonArray.orEmpty() +
+                    identifier(GROUP_SYSTEM, group.number.toString())
+                ),
+            )
+        )
+      "Location" ->
+        JsonObject(
+          resource +
+            ("name" to JsonPrimitive("${resource.getValue("name").text()} ${group.number}"))
+        )
+      "Practitioner" -> withGiven(resource, group)
+      else -> resource
+    }
+
+  private fun withGiven(resource: JsonObject, group: CodelabGroup): JsonObject {
+    val names = resource.getValue("name").jsonArray.map { it.jsonObject }
+    val given = names.first().getValue("given").jsonArray
+    val first =
+      JsonObject(
+        names.first() +
+          ("given" to
+            JsonArray(listOf(JsonPrimitive(group.named(given.first().text()))) + given.drop(1)))
+      )
+    return JsonObject(resource + ("name" to JsonArray(listOf(first) + names.drop(1))))
   }
 
   /**
    * Writes Somsak's J1 records as the facility client does: his patient record, his two birth doses
-   * [days] after the IG's dates, and a signed card for each, all filed under the hospital.
+   * [days] after the IG's dates, and a signed card for each, all filed under the hospital. A
+   * [group]'s Somsak is its own numbered patient, filed under the group's hospital and tagged.
    */
-  suspend fun seedJ1(ig: List<Resource>, days: Long) {
-    val hospital = "Organization/${checkNotNull(findByIgId("Organization", HOSPITAL)).id()}"
-    val anan = "Practitioner/${checkNotNull(findByIgId("Practitioner", ANAN)).id()}"
-    val location = "Location/${checkNotNull(findByIgId("Location", HOSPITAL_LOCATION_ID)).id()}"
+  suspend fun seedJ1(ig: List<Resource>, days: Long, group: CodelabGroup? = null) {
+    fun owned(id: String) = group?.id(id) ?: id
+    val hospital = "Organization/${checkNotNull(findByIgId("Organization", owned(HOSPITAL))).id()}"
+    val anan = "Practitioner/${checkNotNull(findByIgId("Practitioner", owned(ANAN))).id()}"
+    val location =
+      "Location/${checkNotNull(findByIgId("Location", owned(HOSPITAL_LOCATION_ID))).id()}"
     val patient = checkNotNull(ig.filterIsInstance<Patient>().firstOrNull { it.id == J1_PATIENT })
-    val patientJson = encode(patient)
+    val patientJson = encode(patient).let { if (group == null) it else groupSomsak(it, group) }
     val registered =
       JsonObject(
         patientJson - "id" +
           mapOf(
-            "meta" to filed(patientJson, hospital),
+            "meta" to filed(patientJson, hospital, group),
             "managingOrganization" to reference(hospital),
             "birthDate" to
               JsonPrimitive(StoryDates.shift(patientJson.getValue("birthDate").text(), days)),
@@ -290,7 +345,7 @@ class MedplumAdmin(
           JsonObject(
             json - "id" +
               mapOf(
-                "meta" to filed(json, hospital),
+                "meta" to filed(json, hospital, group),
                 "patient" to reference("Patient/$patientId"),
                 "occurrenceDateTime" to
                   JsonPrimitive(StoryDates.shift(json.getValue("occurrenceDateTime").text(), days)),
@@ -305,61 +360,85 @@ class MedplumAdmin(
             fhirJson.decodeFromJsonElement(Immunization.serializer(), given),
             fhirJson.decodeFromJsonElement(Patient.serializer(), registered),
           )
-        create("DocumentReference", card(hospital, hospitalNumber, doseId, hc1))
+        create("DocumentReference", card(hospital, hospitalNumber, doseId, hc1, group))
       }
   }
 
   /** A printed card as the facility client stores it: its HC1 text, filed by hospital number. */
-  private suspend fun card(account: String, hospitalNumber: String, doseId: String, hc1: String) =
-    buildJsonObject {
-      put("resourceType", "DocumentReference")
-      put("meta", meta(account))
-      put("status", "current")
-      put(
-        "identifier",
-        JsonArray(
-          listOf(
-            identifier(HOSPITAL_NUMBER_SYSTEM, hospitalNumber),
-            identifier(IG_ID_SYSTEM, "$doseId-card"),
-          )
-        ),
-      )
-      put(
-        "content",
-        JsonArray(
-          listOf(
-            buildJsonObject {
-              put(
-                "attachment",
-                buildJsonObject {
-                  put("contentType", "text/plain")
-                  put("title", "$doseId.hc1")
-                  put("data", Base64.getEncoder().encodeToString(hc1.toByteArray()))
-                },
-              )
-            }
-          )
-        ),
-      )
-    }
+  private suspend fun card(
+    account: String,
+    hospitalNumber: String,
+    doseId: String,
+    hc1: String,
+    group: CodelabGroup?,
+  ) = buildJsonObject {
+    put("resourceType", "DocumentReference")
+    put("meta", meta(account, group))
+    put("status", "current")
+    put(
+      "identifier",
+      JsonArray(
+        listOf(
+          identifier(HOSPITAL_NUMBER_SYSTEM, hospitalNumber),
+          identifier(IG_ID_SYSTEM, "$doseId-card"),
+        )
+      ),
+    )
+    put(
+      "content",
+      JsonArray(
+        listOf(
+          buildJsonObject {
+            put(
+              "attachment",
+              buildJsonObject {
+                put("contentType", "text/plain")
+                put("title", "$doseId.hc1")
+                put("data", Base64.getEncoder().encodeToString(hc1.toByteArray()))
+              },
+            )
+          }
+        )
+      ),
+    )
+  }
 
-  private suspend fun filed(resource: JsonObject, account: String) =
-    JsonObject(resource.getValue("meta").jsonObject + meta(account))
+  private suspend fun filed(resource: JsonObject, account: String, group: CodelabGroup?) =
+    JsonObject(resource.getValue("meta").jsonObject + meta(account, group))
+
+  private fun groupSomsak(patient: JsonObject, group: CodelabGroup): JsonObject {
+    val numbered = withGiven(patient, group)
+    return JsonObject(
+      numbered +
+        ("identifier" to
+          JsonArray(
+            numbered.getValue("identifier").jsonArray.map {
+              val identifier = it.jsonObject
+              if (identifier["system"]?.text() == HOSPITAL_NUMBER_SYSTEM) {
+                JsonObject(identifier + ("value" to JsonPrimitive(group.hospitalNumber)))
+              } else identifier
+            }
+          ))
+    )
+  }
 
   private fun JsonElement.text() = jsonPrimitive.content
 
   /**
-   * Logs Dr Anan in at [ANAN_EMAIL], created once with the clinician policy and kept across runs.
+   * Logs Dr Anan in at [ANAN_EMAIL], created once with the clinician policy and kept across runs. A
+   * [group]'s Anan signs in at the group's address, with access to its hospital and clinic only.
    */
-  suspend fun ensureClinician(password: String) {
+  suspend fun ensureClinician(password: String, group: CodelabGroup? = null) {
     val project = project()
     val policy = upsertPolicy(project)
-    val anan = checkNotNull(findByIgId("Practitioner", ANAN)) { "seedBase must run first" }.id()
+    val anan =
+      checkNotNull(findByIgId("Practitioner", group?.id(ANAN) ?: ANAN)) {
+          "seedBase must run first"
+        }
+        .id()
     val access =
       JsonArray(
-        listOf(HOSPITAL, CLINIC).map { igId ->
-          val organization =
-            checkNotNull(findByIgId("Organization", igId)) { "seedBase must run first" }
+        accounts(group).map { organization ->
           buildJsonObject {
             put("policy", reference("AccessPolicy/$policy"))
             put(
@@ -368,7 +447,7 @@ class MedplumAdmin(
                 listOf(
                   buildJsonObject {
                     put("name", TENANT_PARAMETER)
-                    put("valueReference", reference("Organization/${organization.id()}"))
+                    put("valueReference", reference(organization))
                   }
                 )
               ),
@@ -381,9 +460,9 @@ class MedplumAdmin(
         ?: run {
           val invite = buildJsonObject {
             put("resourceType", "Practitioner")
-            put("firstName", "Anan")
+            put("firstName", group?.named("Anan") ?: "Anan")
             put("lastName", "Kesaro")
-            put("email", ANAN_EMAIL)
+            put("email", group?.ananEmail ?: ANAN_EMAIL)
             put("password", password)
             put("sendEmail", false)
             put("membership", buildJsonObject { put("profile", reference("Practitioner/$anan")) })
@@ -397,6 +476,16 @@ class MedplumAdmin(
       JsonObject(member - "accessPolicy" + ("access" to access)),
     )
   }
+
+  /** The hospital's and clinic's `Organization/<id>` for [group], or for the default demo. */
+  suspend fun accounts(group: CodelabGroup?): List<String> =
+    listOf(HOSPITAL, CLINIC).map { igId ->
+      val organization =
+        checkNotNull(findByIgId("Organization", group?.id(igId) ?: igId)) {
+          "seedBase must run first"
+        }
+      "Organization/${organization.id()}"
+    }
 
   private suspend fun membership(project: String, practitioner: String): JsonObject? =
     search(
@@ -478,9 +567,22 @@ class MedplumAdmin(
     if (readonly) put("readonly", true)
   }
 
-  private suspend fun meta(account: String?) = buildJsonObject {
+  private suspend fun meta(account: String?, group: CodelabGroup?) = buildJsonObject {
     put("project", project())
     if (account != null) put("accounts", JsonArray(listOf(reference(account))))
+    if (group != null) {
+      put(
+        "tag",
+        JsonArray(
+          listOf(
+            buildJsonObject {
+              put("system", GROUP_SYSTEM)
+              put("code", group.number.toString())
+            }
+          )
+        ),
+      )
+    }
   }
 
   private fun owner(type: String, resource: JsonObject, ids: Map<String, String>): String? =
@@ -499,19 +601,21 @@ class MedplumAdmin(
     igId: String,
     resource: JsonObject,
     account: String?,
+    group: CodelabGroup?,
   ): String {
+    val scopedId = group?.id(igId) ?: igId
     val body =
       JsonObject(
         resource - "id" +
           mapOf(
-            "meta" to meta(account),
+            "meta" to meta(account, group),
             "identifier" to
               JsonArray(
-                resource["identifier"]?.jsonArray.orEmpty() + identifier(IG_ID_SYSTEM, igId)
+                resource["identifier"]?.jsonArray.orEmpty() + identifier(IG_ID_SYSTEM, scopedId)
               ),
           )
       )
-    return write(type, findByIgId(type, igId)?.id(), body)
+    return write(type, findByIgId(type, scopedId)?.id(), body)
   }
 
   private suspend fun findByIgId(type: String, igId: String): JsonObject? =

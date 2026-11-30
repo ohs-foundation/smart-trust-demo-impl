@@ -96,6 +96,106 @@ class MedplumTenancyTest {
   }
 
   @Test
+  fun aGroupsClinicianSeesOnlyItsHospitalAndClinic() = runTest {
+    val group = CodelabGroup(4)
+    seeded()
+    medplum.admin.seedBase(ig, group)
+    medplum.admin.ensureClinician("password", group)
+
+    val membership =
+      medplum.records("ProjectMembership").single {
+        medplum.stored.getValue(it.profile()).igId() == "TrustDemoAnan-g4"
+      }
+    val access = membership.getValue("access").jsonArray.map { it.jsonObject }
+    val organizations =
+      access
+        .map {
+          it
+            .getValue("parameter")
+            .jsonArray
+            .single()
+            .jsonObject
+            .getValue("valueReference")
+            .jsonObject
+            .getValue("reference")
+            .jsonPrimitive
+            .content
+        }
+        .toSet()
+    assertEquals(
+      setOf(
+        "Organization/${medplum.organizationId("TrustDemoKesaroHospital-g4")}",
+        "Organization/${medplum.organizationId("TrustDemoKesaroClinic-g4")}",
+      ),
+      organizations,
+    )
+    assertEquals(organizations.toList(), medplum.admin.accounts(group))
+    assertEquals(
+      listOf(
+        "Organization/${medplum.organizationId("TrustDemoKesaroHospital")}",
+        "Organization/${medplum.organizationId("TrustDemoKesaroClinic")}",
+      ),
+      medplum.admin.accounts(null),
+    )
+    assertEquals(2, medplum.records("ProjectMembership").size)
+  }
+
+  @Test
+  fun aGroupsBaseRecordsAreItsOwnNumberedAndTagged() = runTest {
+    val group = CodelabGroup(4)
+    seeded()
+    val before = medplum.stored.size
+    medplum.admin.seedBase(ig, group)
+    medplum.admin.seedBase(ig, group)
+
+    assertEquals(before + 6, medplum.stored.size)
+    val hospital =
+      medplum.stored.getValue(
+        "Organization/${medplum.organizationId("TrustDemoKesaroHospital-g4")}"
+      )
+    assertEquals(
+      "Kesaro Provincial Hospital (demonstrator) 4",
+      hospital.getValue("name").jsonPrimitive.content,
+    )
+    assertTrue("$GROUP_SYSTEM|4" in hospital.identifiers())
+    val tagged = medplum.stored.values.filter { it.tags().contains("4") }
+    assertEquals(6, tagged.size)
+    assertTrue(tagged.none { it.igId()?.endsWith("-g4") != true })
+    val anan = medplum.stored.values.single { it.igId() == "TrustDemoAnan-g4" }
+    assertEquals(
+      "Anan4",
+      anan
+        .getValue("name")
+        .jsonArray
+        .first()
+        .jsonObject
+        .getValue("given")
+        .jsonArray
+        .first()
+        .jsonPrimitive
+        .content,
+    )
+    val location = medplum.stored.values.single { it.igId() == "TrustDemoKesaroHospitalLoc-g4" }
+    assertEquals(
+      listOf("Organization/${medplum.organizationId("TrustDemoKesaroHospital-g4")}"),
+      location.accounts(),
+    )
+    assertTrue(medplum.stored.values.none { it.igId() == "TrustDemoClinicViewer-g4" })
+  }
+
+  private fun JsonObject.profile() =
+    getValue("profile").jsonObject.getValue("reference").jsonPrimitive.content
+
+  private fun JsonObject.tags() =
+    this["meta"]
+      ?.jsonObject
+      ?.get("tag")
+      ?.jsonArray
+      .orEmpty()
+      .filter { it.jsonObject["system"]?.jsonPrimitive?.content == GROUP_SYSTEM }
+      .map { it.jsonObject.getValue("code").jsonPrimitive.content }
+
+  @Test
   fun membershipThatPredatesTenancyIsRewrittenNotDuplicated() = runTest {
     seeded()
     val key = medplum.stored.keys.single { it.startsWith("ProjectMembership/") }
