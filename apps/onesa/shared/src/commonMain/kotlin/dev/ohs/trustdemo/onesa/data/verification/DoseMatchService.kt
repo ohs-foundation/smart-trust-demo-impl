@@ -146,9 +146,9 @@ class DoseMatchService(
   }
 
   /**
-   * Records that [dose] counts as [choice], unless the map or the dose has changed meanwhile. When
-   * the map already names the product as [choice], only the dose and the nurse's attestation are
-   * written; the map is left as it is.
+   * Records that [dose] counts as [choice], unless the map or the dose has changed meanwhile. Only
+   * a seeded entry naming another dose refuses her. When the map names the product, seeded as
+   * [choice] or learned as any dose, only the dose and her attestation are written.
    */
   suspend fun confirm(dose: UnmatchedDose, choice: EpiDose): MatchOutcome {
     val current = session() ?: error("Sign in again to match a dose.")
@@ -163,8 +163,15 @@ class DoseMatchService(
           if (carried.text("code") == choice.code) MatchOutcome.Matched(choice)
           else MatchOutcome.Changed
         else ->
-          when (epiCodesOf(map)[dose.product]) {
-            null -> write(current, dose, choice, map, immunization)
+          when (epiCodesOf(map, learned = false)[dose.product]) {
+            null ->
+              write(
+                current,
+                dose,
+                choice,
+                map.takeIf { dose.product !in epiCodesOf(map) },
+                immunization,
+              )
             choice.code -> write(current, dose, choice, null, immunization)
             else -> MatchOutcome.Changed
           }

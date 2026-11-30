@@ -395,7 +395,9 @@ class CardVerificationTest {
     withNationalMap()
     scan(hepB)
     scan(bcg)
-    repository.upsert(decode(gateway.immunizations.getValue(ScanTransactions.immunizationId(hepB))))
+    repository.upsert(
+      decode(gateway.immunizations.getValue(ScanTransactions.immunizationId(hepB)))
+    )
   }
 
   private val hepBChoice = EpiDose("XXU-EPI-HEPB-BD", "Hepatitis B birth dose")
@@ -426,8 +428,12 @@ class CardVerificationTest {
 
     scan(hepB)
     scan(bcg)
-    repository.upsert(decode(gateway.immunizations.getValue(ScanTransactions.immunizationId(hepB))))
-    repository.upsert(decode(gateway.immunizations.getValue(ScanTransactions.immunizationId(bcg))))
+    repository.upsert(
+      decode(gateway.immunizations.getValue(ScanTransactions.immunizationId(hepB)))
+    )
+    repository.upsert(
+      decode(gateway.immunizations.getValue(ScanTransactions.immunizationId(bcg)))
+    )
 
     assertEquals(listOf("a3K3X000006MiiXUAS"), matching.unmatched(patientId).map { it.product })
   }
@@ -554,7 +560,10 @@ class CardVerificationTest {
     assertEquals(transactions, gateway.transactions.size)
   }
 
-  private suspend fun mapNamesHepB(code: String) {
+  private suspend fun mapNamesHepB(code: String, learned: Boolean = false) {
+    val extension =
+      if (learned) ",\"extension\":[{\"url\":\"$LEARNED_EQUIVALENCE\",\"valueBoolean\":true}]"
+      else ""
     val map =
       FhirJson.instance
         .parseToJsonElement(
@@ -563,7 +572,7 @@ class CardVerificationTest {
             .toString()
             .replace(
               "\"element\":[",
-              "\"element\":[{\"code\":\"a3K3X000006MiiXUAS\",\"target\":[{\"code\":\"$code\",\"equivalence\":\"equivalent\"}]},",
+              "\"element\":[{\"code\":\"a3K3X000006MiiXUAS\",\"target\":[{\"code\":\"$code\",\"equivalence\":\"equivalent\"}]$extension},",
             )
         )
         .jsonObject
@@ -610,6 +619,30 @@ class CardVerificationTest {
   }
 
   @Test
+  fun aLearnedEntryNamingAnotherDoseBindsNoOtherNurse() = runTest {
+    importedDoses()
+    mapNamesHepB("XXU-EPI-BCG", learned = true)
+    repository.upsert(decode(igResource("CodeSystem-TrustDemoOnesaEpiSchedule.json")))
+    val dose = matching.unmatched(patientId).single()
+    val named = gateway.conceptMaps.getValue(MAP_ID)
+    val transactions = gateway.transactions.size
+
+    assertIs<MatchOutcome.Matched>(matching.confirm(dose, hepBChoice))
+
+    assertEquals(named, gateway.conceptMaps.getValue(MAP_ID))
+    assertEquals(
+      listOf("Immunization", "Provenance"),
+      gateway.transactions.drop(transactions).single().map { it.type },
+    )
+    assertEquals(
+      hepBChoice.code,
+      codings(gateway.immunizations.getValue(dose.id))
+        .first { it.first == ScanTransactions.EPI_SYSTEM }
+        .second,
+    )
+  }
+
+  @Test
   fun aMapNamingAnotherDoseIsAChange() = runTest {
     importedDoses()
     mapNamesHepB("XXU-EPI-BCG")
@@ -646,7 +679,8 @@ class CardVerificationTest {
       cards.map { card ->
         val pending = assertIs<ScanCheck.Pending>(service.check(noy, card)).pending
         service.import(pending, REASON.takeIf { pending.nameDiffers })
-        val imported = gateway.immunizations.getValue(ScanTransactions.immunizationId(card))
+        val imported =
+          gateway.immunizations.getValue(ScanTransactions.immunizationId(card))
         repository.upsert(decode(imported))
         codings(imported).map { it.first }
       }

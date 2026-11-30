@@ -109,7 +109,7 @@ class DoseRecording(
    */
   suspend fun products(dose: EpiDose): List<EpiDose> =
     NationalMap(repository)
-      .epiCodes()
+      .seededEpiCodes()
       .filterValues { it == dose.code }
       .keys
       .map { EpiDose(it, NewbornRegistration.productName(it) ?: it) }
