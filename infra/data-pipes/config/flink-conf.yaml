@@ -22,13 +22,16 @@
 # throws IllegalConfigurationException on the first pipeline run.
 
 # This is needed to prevent an "Insufficient number of network buffers"
-# exceptions when running the merger on large input with many workers.
-taskmanager.memory.network.max: 256mb
+# exceptions when running the merger on large input with many workers. Local
+# mode needs one fixed size, and with the managed memory it must stay under the
+# controller's 1g direct-memory cap.
+taskmanager.memory.network.min: 128mb
+taskmanager.memory.network.max: 128mb
 
 # This is needed to be able to process large resources, otherwise in JDBC
 # mode we may get the following exception:
 # "The record exceeds the maximum size of a sort buffer ..."
-taskmanager.memory.managed.size: 256mb
+taskmanager.memory.managed.size: 128mb
 
 # This is to make pipeline.run() non-blocking with FlinkRunner; unfortunately
 # this is overwritten in `local` mode: https://stackoverflow.com/a/74416240

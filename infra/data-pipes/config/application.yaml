@@ -15,7 +15,8 @@ fhirdata:
   resourceList: "Patient,Organization,Immunization,Consent,AuditEvent"
 
   numThreads: 2
-  autoGenerateFlinkConfiguration: true
+  # flink-conf.yaml sizes Flink's memory; the generated one starves the merger of network buffers
+  autoGenerateFlinkConfiguration: false
   fhirVersion: "R4"
   structureDefinitionsPath: "classpath:/r4-us-core-definitions"
   rowGroupSizeForParquetFiles: 33554432
