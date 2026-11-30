@@ -202,6 +202,28 @@ class RegistrationServiceTest {
   }
 
   @Test
+  fun aSpouseLinkPutsNoParentOnRecord() = runTest {
+    listOf(
+        """{"resourceType":"Group","id":"couple","type":"person","actual":true,
+          "member":[{"entity":{"reference":"Patient/husband"}},{"entity":{"reference":"Patient/wife"}}]}""",
+        """{"resourceType":"Patient","id":"husband","gender":"male",
+          "link":[{"other":{"reference":"RelatedPerson/husband-spouse"},"type":"seealso"}]}""",
+        """{"resourceType":"Patient","id":"wife","gender":"female",
+          "link":[{"other":{"reference":"RelatedPerson/wife-spouse"},"type":"seealso"}]}""",
+        """{"resourceType":"RelatedPerson","id":"husband-spouse","patient":{"reference":"Patient/wife"},
+          "relationship":[{"coding":[{"system":"http://terminology.hl7.org/CodeSystem/v3-RoleCode","code":"SPS"}]}]}""",
+        """{"resourceType":"RelatedPerson","id":"wife-spouse","patient":{"reference":"Patient/husband"},
+          "relationship":[{"coding":[{"system":"http://terminology.hl7.org/CodeSystem/v3-RoleCode","code":"SPS"}]}]}""",
+      )
+      .forEach { repository.upsert(FhirJson.instance.decodeFromString(Resource.serializer(), it)) }
+
+    val answers = service.initialAnswers("couple")
+
+    assertEquals(null, answers["mother"])
+    assertEquals(null, answers["father"])
+  }
+
+  @Test
   fun aSecondNewbornHasOnlyItsParents() = runTest {
     synced()
 

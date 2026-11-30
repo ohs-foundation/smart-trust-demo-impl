@@ -146,7 +146,8 @@ private const val ROLE_CODE_SYSTEM = "http://terminology.hl7.org/CodeSystem/v3-R
 
 private val SPOUSE_CODES = setOf("SPS", "HUSB", "WIFE")
 
-private fun RelatedPerson.isSpouse(): Boolean =
+/** Whether this RelatedPerson is a spouse, whose link names no child. */
+internal fun RelatedPerson.isSpouse(): Boolean =
   relationship
     .flatMap { it.coding }
     .any { it.system?.value == ROLE_CODE_SYSTEM && it.code?.value in SPOUSE_CODES }

@@ -19,8 +19,10 @@ import dev.ohs.fhir.model.r4.Group
 import dev.ohs.fhir.model.r4.Organization
 import dev.ohs.fhir.model.r4.Patient
 import dev.ohs.fhir.model.r4.QuestionnaireResponse
+import dev.ohs.fhir.model.r4.RelatedPerson
 import dev.ohs.fhir.model.r4.Resource
 import dev.ohs.trustdemo.onesa.data.repository.FhirRepository
+import dev.ohs.trustdemo.onesa.data.repository.isSpouse
 import dev.ohs.trustdemo.onesa.data.sync.Outbox
 import dev.ohs.trustdemo.onesa.data.sync.OutboxEntry
 import dev.ohs.trustdemo.onesa.data.sync.succeeded
@@ -95,9 +97,19 @@ class RegistrationService(
     return NewbornRegistration.initialAnswers(
       household,
       scannedCards.cards.value,
-      members(household),
+      members(household).map { it.withoutSpouseLinks() },
     )
   }
+
+  /** The member without links to their spouse's RelatedPerson, which put no parent on record. */
+  private suspend fun Patient.withoutSpouseLinks(): Patient =
+    copy(
+      link =
+        link.filterNot { link ->
+          val id = link.other.idOf("RelatedPerson") ?: return@filterNot false
+          (repository.get("RelatedPerson", id) as? RelatedPerson)?.isSpouse() == true
+        }
+    )
 
   /** The household's members, whom the form offers as the child's parents. */
   suspend fun parentOptions(groupId: String): List<JsonObject> =
