@@ -449,13 +449,9 @@ class CardVerificationTest {
       setOf("Immunization/${dose.id}", "ConceptMap/$MAP_ID", "Patient/$patientId"),
       adjudication.references("target").toSet(),
     )
-    val stored =
-      mapOf(
-        "Provenance" to gateway.provenances.values.toList(),
-        "ConceptMap" to gateway.conceptMaps.values.toList(),
-      )
+    val stored = mapOf("Immunization" to gateway.immunizations.values.toList())
     val dates = Dates(LocalDate.parse("2026-11-14"))
-    for (expectation in expectations.getValue(Step.J3B).take(2)) {
+    for (expectation in expectations.getValue(Step.J3B).take(1)) {
       val found = stored.getValue(expectation.query.type).map(::decode)
       assertTrue(expectation.satisfied(found, dates), expectation.label)
     }
@@ -548,13 +544,80 @@ class CardVerificationTest {
             .toString()
             .replace(
               "\"element\":[",
-              "\"element\":[{\"code\":\"a3K3X000006MiiXUAS\",\"target\":[{\"code\":\"XXU-EPI-HEPB-BD\"}]},",
+              "\"element\":[{\"code\":\"a3K3X000006MiiXUAS\",\"target\":[{\"code\":\"XXU-EPI-BCG\"}]},",
             )
         )
         .jsonObject
     val transactions = gateway.transactions.size
 
     assertIs<MatchOutcome.Changed>(matching.confirm(dose, hepBChoice))
+    assertEquals(transactions, gateway.transactions.size)
+  }
+
+  private suspend fun mapNamesHepB(code: String) {
+    val map =
+      FhirJson.instance
+        .parseToJsonElement(
+          gateway.conceptMaps
+            .getValue(MAP_ID)
+            .toString()
+            .replace(
+              "\"element\":[",
+              "\"element\":[{\"code\":\"a3K3X000006MiiXUAS\",\"target\":[{\"code\":\"$code\",\"equivalence\":\"equivalent\"}]},",
+            )
+        )
+        .jsonObject
+    gateway.conceptMaps[MAP_ID] = map
+    repository.upsert(decode(map))
+  }
+
+  @Test
+  fun aDoseImportedBeforeTheMapLearnedItsProductStillWaitsForTheNurse() = runTest {
+    importedDoses()
+    mapNamesHepB("XXU-EPI-HEPB-BD")
+
+    assertEquals(listOf("a3K3X000006MiiXUAS"), matching.unmatched(patientId).map { it.product })
+  }
+
+  @Test
+  fun confirmingAProductTheMapAlreadyNamesCodesOnlyTheDose() = runTest {
+    importedDoses()
+    mapNamesHepB("XXU-EPI-HEPB-BD")
+    repository.upsert(decode(igResource("CodeSystem-TrustDemoOnesaEpiSchedule.json")))
+    val dose = matching.unmatched(patientId).single()
+    val named = gateway.conceptMaps.getValue(MAP_ID)
+    val transactions = gateway.transactions.size
+
+    assertIs<MatchOutcome.Matched>(matching.confirm(dose, hepBChoice))
+
+    assertEquals(named, gateway.conceptMaps.getValue(MAP_ID))
+    val written = gateway.transactions.drop(transactions).single()
+    assertEquals(listOf("Immunization", "Provenance"), written.map { it.type })
+    assertEquals(
+      ScanTransactions.EPI_SYSTEM,
+      codings(gateway.immunizations.getValue(dose.id)).first().first,
+    )
+    val attestation =
+      gateway.provenances.values.single {
+        it.getValue("activity").jsonObject.text("text").startsWith("DT.02")
+      }
+    assertEquals(
+      setOf("Immunization/${dose.id}", "Patient/$patientId"),
+      attestation.references("target").toSet(),
+    )
+    repository.upsert(decode(gateway.immunizations.getValue(dose.id)))
+    assertEquals(emptyList(), matching.unmatched(patientId))
+  }
+
+  @Test
+  fun aMapNamingAnotherDoseIsAChange() = runTest {
+    importedDoses()
+    mapNamesHepB("XXU-EPI-BCG")
+    val dose = matching.unmatched(patientId).single()
+    val transactions = gateway.transactions.size
+
+    assertIs<MatchOutcome.Changed>(matching.confirm(dose, hepBChoice))
+
     assertEquals(transactions, gateway.transactions.size)
   }
 
@@ -661,15 +724,14 @@ class CardVerificationTest {
     )
     val stored =
       mapOf(
-        "Provenance" to gateway.provenances.values.toList(),
-        "ConceptMap" to gateway.conceptMaps.values.toList(),
+        "Immunization" to gateway.immunizations.values.toList(),
         "ImmunizationRecommendation" to gateway.recommendations.values.toList(),
         "Task" to gateway.tasks.values.toList(),
         "ServiceRequest" to gateway.serviceRequests.values.toList(),
       )
     val dates = Dates(LocalDate.parse("2026-11-14"))
     val contract = expectations.getValue(Step.J3B)
-    assertEquals(5, contract.size)
+    assertEquals(4, contract.size)
     for (expectation in contract) {
       val found = stored.getValue(expectation.query.type).map(::decode)
       assertTrue(expectation.satisfied(found, dates), expectation.label)
@@ -833,12 +895,8 @@ class CardVerificationTest {
         setOf("Immunization/${dose.id}", "ConceptMap/$MAP_ID", "Patient/$patientId"),
         adjudication.references("target").toSet(),
       )
-      val stored =
-        mapOf(
-          "Provenance" to gateway.provenances.values.toList(),
-          "ConceptMap" to gateway.conceptMaps.values.toList(),
-        )
-      for (expectation in expectations.getValue(Step.J3B).take(2)) {
+      val stored = mapOf("Immunization" to gateway.immunizations.values.toList())
+      for (expectation in expectations.getValue(Step.J3B).take(1)) {
         val found = stored.getValue(expectation.query.type).map(::decode)
         assertTrue(
           expectation.satisfied(found, Dates(LocalDate.parse("2026-11-14"))),

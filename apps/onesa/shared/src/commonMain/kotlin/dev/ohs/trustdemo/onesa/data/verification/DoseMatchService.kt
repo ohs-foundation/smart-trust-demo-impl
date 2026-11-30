@@ -53,8 +53,8 @@ import kotlinx.serialization.json.putJsonObject
 data class EpiDose(val code: String, val display: String)
 
 /**
- * A verified dose whose product the national map does not name: DT.02 asks the nurse. [given] is
- * its date, when the record gives the day.
+ * A verified dose with no schedule code of its own: DT.02 asks the nurse, whether or not the
+ * national map names its product. [given] is its date, when the record gives the day.
  */
 data class UnmatchedDose(
   val id: String,
@@ -80,8 +80,9 @@ sealed interface MatchOutcome {
  * the map and the dose are written only at the version just read: if either has moved, nothing is
  * written and she is asked again.
  *
- * Rule 1 (a reported dose is not imported) and rule 2 (the map has the product) never reach the
- * picker; rule 4 (she says none fits) writes nothing and the dose stays unmapped.
+ * Rule 1 (a reported dose is not imported) never reaches the picker; rule 4 (she says none fits)
+ * writes nothing and the dose stays unmapped. Each child's dose is confirmed on its own, so a dose
+ * whose product the map already names is coded without touching the map.
  */
 class DoseMatchService(
   private val repository: FhirRepository,
@@ -99,7 +100,6 @@ class DoseMatchService(
 
   /** The verified doses of [patientId] that need the picker. */
   suspend fun unmatched(patientId: String): List<UnmatchedDose> {
-    val mapped = national.epiCodes()
     return repository
       .all("Immunization")
       .map { it.toJson() }
@@ -112,8 +112,7 @@ class DoseMatchService(
         val product =
           codings.firstOrNull { it.text("system") == ScanTransactions.PRODUCT_SYSTEM }?.text("code")
         val hasSchedule = codings.any { it.text("system") == ScanTransactions.EPI_SYSTEM }
-        if (id == null || product == null || product in mapped || hasSchedule)
-          return@mapNotNull null
+        if (id == null || product == null || hasSchedule) return@mapNotNull null
         val date = dose.text("occurrenceDateTime")?.substringBefore('T')
         val name = NewbornRegistration.productName(product) ?: product
         UnmatchedDose(
@@ -131,18 +130,25 @@ class DoseMatchService(
     national.scheduleDisplays().map { (code, display) -> EpiDose(code, display) }
 
   /**
-   * The choice put to the nurse for [dose]: the [schedule] dose of the product's antigens due at
-   * the child's age when it was given, or null when none is. It is a proposal; nothing is written
-   * until she confirms it.
+   * The choice put to the nurse for [dose]: the dose the national map names for its product, else
+   * the [schedule] dose of the product's antigens due at the child's age when it was given, or null
+   * when none is. It is a proposal; nothing is written until she confirms it.
    */
   suspend fun proposal(dose: UnmatchedDose, choices: List<EpiDose>, schedule: Schedule): EpiDose? {
+    national.epiCodes()[dose.product]?.let { mapped ->
+      return choices.firstOrNull { it.code == mapped }
+    }
     val given = dose.given ?: return null
     val table = antigens ?: loadAntigens().also { antigens = it }
     val code = table.doseFor(dose.product, given, schedule) ?: return null
     return choices.firstOrNull { it.code == code }
   }
 
-  /** Records that [dose] counts as [choice], unless the map or the dose has changed meanwhile. */
+  /**
+   * Records that [dose] counts as [choice], unless the map or the dose has changed meanwhile. When
+   * the map already names the product as [choice], only the dose and the nurse's attestation are
+   * written; the map is left as it is.
+   */
   suspend fun confirm(dose: UnmatchedDose, choice: EpiDose): MatchOutcome {
     val current = session() ?: error("Sign in again to match a dose.")
     val mapId = national.id() ?: error("The national map has not synced yet.")
@@ -155,8 +161,12 @@ class DoseMatchService(
         carried != null ->
           if (carried.text("code") == choice.code) MatchOutcome.Matched(choice)
           else MatchOutcome.Changed
-        dose.product in epiCodesOf(map) -> MatchOutcome.Changed
-        else -> write(current, dose, choice, map, immunization)
+        else ->
+          when (epiCodesOf(map)[dose.product]) {
+            null -> write(current, dose, choice, map, immunization)
+            choice.code -> write(current, dose, choice, null, immunization)
+            else -> MatchOutcome.Changed
+          }
       }
     val synced = succeeded(refresh)
     return if (outcome is MatchOutcome.Matched) outcome.copy(listStale = !synced) else outcome
@@ -166,22 +176,24 @@ class DoseMatchService(
     current: RegistrationSession,
     dose: UnmatchedDose,
     choice: EpiDose,
-    map: JsonObject,
+    map: JsonObject?,
     immunization: JsonObject,
   ): MatchOutcome {
     val now = clock()
-    val mapId = checkNotNull(map.text("id")) { "The national map has no id." }
+    val mapId = map?.let { checkNotNull(it.text("id")) { "The national map has no id." } }
     val transaction = buildJsonObject {
       put("resourceType", "Bundle")
       put("type", "transaction")
       putJsonArray("entry") {
-        add(
-          putEntry(
-            "ConceptMap/$mapId",
-            withElement(map, dose.product, choice, now),
-            ifMatch = version(map),
+        if (map != null && mapId != null) {
+          add(
+            putEntry(
+              "ConceptMap/$mapId",
+              withElement(map, dose.product, choice, now),
+              ifMatch = version(map),
+            )
           )
-        )
+        }
         add(
           putEntry(
             "Immunization/${dose.id}",
@@ -298,14 +310,17 @@ class DoseMatchService(
     current: RegistrationSession,
     dose: UnmatchedDose,
     choice: EpiDose,
-    mapId: String,
+    mapId: String?,
     now: Instant,
   ): JsonObject = buildJsonObject {
     put("resourceType", "Provenance")
     putJsonArray("target") {
-      listOf("Immunization/${dose.id}", "ConceptMap/$mapId", "Patient/${dose.patientId}").forEach {
-        add(buildJsonObject { put("reference", it) })
-      }
+      listOfNotNull(
+          "Immunization/${dose.id}",
+          mapId?.let { "ConceptMap/$it" },
+          "Patient/${dose.patientId}",
+        )
+        .forEach { add(buildJsonObject { put("reference", it) }) }
     }
     put("recorded", now.toString())
     putJsonObject("activity") {
