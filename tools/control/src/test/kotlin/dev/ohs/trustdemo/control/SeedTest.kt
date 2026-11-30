@@ -20,6 +20,7 @@ import dev.ohs.fhir.model.r4.Group
 import dev.ohs.fhir.model.r4.Patient
 import dev.ohs.fhir.model.r4.Practitioner
 import java.io.File
+import java.time.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -113,6 +114,56 @@ class SeedTest {
       }
     assertEquals(setOf("manage-users", "view-users"), roles.toSet())
     assertEquals(2, roles.size)
+  }
+
+  @Test
+  fun aGroupsBaseIsTaggedAndSuffixedThroughout() {
+    val bundle = Seed.groupBase(ig, CodelabGroup(3))
+    val copied = bundle.entryResources().map { "${it.resourceType()}/${it.id}" }.toSet()
+    bundle.entryResources().forEach { record ->
+      assertTrue(record.id!!.endsWith("-g3"), "${record.resourceType()}/${record.id}")
+      assertTrue(
+        record.meta!!.tag.any { it.system?.value == GROUP_SYSTEM && it.code?.value == "3" },
+        "${record.id} untagged",
+      )
+    }
+    val defaults = Seed.onesaBase(ig).entryResources().map { "${it.resourceType()}/${it.id}" }
+    val sharedRefs = bundle.allReferences().filter { ref -> defaults.any { ref == it } }
+    assertTrue(sharedRefs.isEmpty(), "references to default records: $sharedRefs")
+    assertTrue(
+      bundle.allReferences().all { it in copied },
+      "dangling: ${bundle.allReferences() - copied}",
+    )
+    val household = bundle.resource<Group>("TrustDemoHousehold-g3")
+    assertEquals("Sengmany household 3", household.name?.value)
+    assertEquals("HH-XXU-204-3", household.identifier.single().value?.value)
+  }
+
+  @Test
+  fun aGroupsParentsBelongToItsFacility() {
+    val bundle = Seed.groupBase(ig, CodelabGroup(3))
+    val bounmy = bundle.resource<Patient>("TrustDemoBounmyPatient-g3")
+    val khamla = bundle.resource<Patient>("TrustDemoKhamlaPatient-g3")
+    assertEquals("Organization/TrustDemoLomaruDhc-g3", bounmy.managingOrganizationRef())
+    assertEquals("Organization/TrustDemoLomaruDhc-g3", khamla.managingOrganizationRef())
+    assertEquals("Bounmy3", bounmy.name.single().given.single().value)
+    assertEquals("Khamla3", khamla.name.single().given.single().value)
+  }
+
+  @Test
+  fun aGroupsParentRecordsAreItsOwn() {
+    val bundle = Seed.parentRecords(LocalDate.parse("2026-11-30"), CodelabGroup(3))
+    bundle.entryResources().forEach { record ->
+      assertTrue(record.id!!.endsWith("-g3"), "${record.id}")
+      assertTrue(
+        record.meta!!.tag.any { it.system?.value == GROUP_SYSTEM && it.code?.value == "3" }
+      )
+    }
+    val patients = bundle.allReferences()
+    assertEquals(
+      setOf("Patient/TrustDemoBounmyPatient-g3", "Patient/TrustDemoKhamlaPatient-g3"),
+      patients,
+    )
   }
 
   private fun fhirUser(user: JsonObject) =

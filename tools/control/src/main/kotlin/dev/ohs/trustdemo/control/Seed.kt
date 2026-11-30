@@ -21,6 +21,7 @@ import dev.ohs.fhir.model.r4.ConceptMap
 import dev.ohs.fhir.model.r4.Device
 import dev.ohs.fhir.model.r4.Enumeration
 import dev.ohs.fhir.model.r4.Group
+import dev.ohs.fhir.model.r4.HumanName
 import dev.ohs.fhir.model.r4.Identifier
 import dev.ohs.fhir.model.r4.Organization
 import dev.ohs.fhir.model.r4.Patient
@@ -33,6 +34,13 @@ import dev.ohs.fhir.model.r4.Uri
 import dev.ohs.fhir.model.r4.ValueSet
 import java.time.LocalDate
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
 
 /** The records that exist before the story starts, as one transaction in reference order. */
 object Seed {
@@ -67,6 +75,31 @@ object Seed {
       role("TrustDemoChanthasonRole", "TrustDemoChanthason", "TrustDemoLomaruDhcLoc", "clinician"),
     )
 
+  /** The Onesa records one codelab [group] starts with: its own copy of the facility and cast. */
+  fun groupBase(ig: List<Resource>, group: CodelabGroup): Bundle {
+    val copies =
+      ig.filterIsInstance<Organization>().filter { it.id == LOMARU }.map { numbered(it, group) } +
+        locations.map(::parse) +
+        ig
+          .filterIsInstance<Practitioner>()
+          .filter { it.id in keycloakUserIds }
+          .map { numbered(it, group) } +
+        roles.map(::parse) +
+        ig
+          .filterIsInstance<Patient>()
+          .filter { it.id in PARENT_PATIENTS.split(',') }
+          .map { numbered(parent(it), group) } +
+        ig
+          .filterIsInstance<Group>()
+          .filter { it.id == "TrustDemoHousehold" }
+          .map { numbered(withParentsOnly(it), group) }
+    val copied = copies.map { "${it.resourceType()}/${it.id}" }.toSet()
+    return Bundle(
+      type = Enumeration(value = Bundle.BundleType.Transaction),
+      entry = copies.map { putEntry(forGroup(it, group, copied)) },
+    )
+  }
+
   fun onesaBase(ig: List<Resource>): Bundle {
     val resources =
       ig.filterIsInstance<CodeSystem>() +
@@ -96,7 +129,7 @@ object Seed {
    * in the IG (owner, 24 Nov): Bounmy has hypertension and type 2 diabetes, Khamla anaemia since
    * Somsak's birth; the dates follow [today].
    */
-  fun parentRecords(today: LocalDate): Bundle {
+  fun parentRecords(today: LocalDate, group: CodelabGroup? = null): Bundle {
     val anaemiaSince = Dates(today).birthDate.plusDays(ANAEMIA_AFTER_BIRTH_DAYS)
     val bloodPressureOn = today.minusDays(BLOOD_PRESSURE_DAYS_AGO)
     val records =
@@ -162,9 +195,12 @@ object Seed {
       )
     return Bundle(
       type = Enumeration(value = Bundle.BundleType.Transaction),
-      entry = records.map(::parse).map(::putEntry),
+      entry = records.map(::parse).map { putEntry(inGroup(it, group)) },
     )
   }
+
+  private fun inGroup(record: Resource, group: CodelabGroup?): Resource =
+    group?.let { forGroup(record, it, setOf("Patient/$BOUNMY", "Patient/$KHAMLA")) } ?: record
 
   private fun condition(id: String, patient: String, code: String, display: String, onset: String) =
     """{"resourceType":"Condition","id":"$id",
@@ -251,6 +287,69 @@ object Seed {
       member = parents,
       quantity = UnsignedInt(value = parents.size),
     )
+  }
+
+  private fun numbered(resource: Resource, group: CodelabGroup): Resource =
+    when (resource) {
+      is Organization ->
+        resource.copy(
+          name = resource.name?.let { FhirString(value = "${it.value} ${group.number}") },
+          identifier = resource.identifier + groupIdentifier(group),
+        )
+      is Practitioner -> resource.copy(name = resource.name.map { renamed(it, group) })
+      is Patient -> resource.copy(name = resource.name.map { renamed(it, group) })
+      is Group ->
+        resource.copy(
+          name = resource.name?.let { FhirString(value = "${it.value} ${group.number}") },
+          identifier =
+            resource.identifier.map {
+              it.copy(
+                value = it.value?.let { id -> FhirString(value = "${id.value}-${group.number}") }
+              )
+            },
+        )
+      else -> resource
+    }
+
+  private fun renamed(name: HumanName, group: CodelabGroup) =
+    name.copy(
+      given = name.given.map { FhirString(value = group.named(it.value.orEmpty())) },
+      text = name.text?.let { FhirString(value = group.named(it.value.orEmpty())) },
+    )
+
+  private fun groupIdentifier(group: CodelabGroup) =
+    Identifier(system = Uri(value = GROUP_SYSTEM), value = FhirString(value = "${group.number}"))
+
+  /** Suffixes the id and every reference to a [copied] record, and adds the group tag. */
+  private fun forGroup(resource: Resource, group: CodelabGroup, copied: Set<String>): Resource {
+    val tag = buildJsonObject {
+      put("system", GROUP_SYSTEM)
+      put("code", "${group.number}")
+    }
+    fun retarget(element: JsonElement): JsonElement =
+      when (element) {
+        is JsonObject ->
+          JsonObject(
+            element.mapValues { (key, value) ->
+              if (key == "reference" && value is JsonPrimitive && value.content in copied) {
+                JsonPrimitive(group.id(value.content))
+              } else {
+                retarget(value)
+              }
+            }
+          )
+        is JsonArray -> JsonArray(element.map(::retarget))
+        else -> element
+      }
+    val json = retarget(Json.encodeToJsonElement(Resource.serializer(), resource)).jsonObject
+    val meta = json["meta"]?.jsonObject.orEmpty()
+    val tagged =
+      JsonObject(
+        json +
+          ("id" to JsonPrimitive(group.id(resource.id.orEmpty()))) +
+          ("meta" to JsonObject(meta + ("tag" to JsonArray(listOf(tag)))))
+      )
+    return Json.decodeFromJsonElement(Resource.serializer(), tagged)
   }
 
   private fun reference(target: String) = Reference(reference = FhirString(value = target))
