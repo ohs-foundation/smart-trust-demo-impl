@@ -92,6 +92,22 @@ describe("aPatientsStoredCardsAreListed", () => {
     expect(issueCard).not.toHaveBeenCalled();
   });
 
+  it("opens each card's QR under its own row and hides it again", async () => {
+    mount(records());
+    const rowOf = async (name: string) => (await screen.findByText(name)).closest("li") as HTMLElement;
+    const bcg = await rowOf("BCG vaccine");
+    fireEvent.click(within(bcg).getByRole("button", { name: "Show QR" }));
+    const figure = await screen.findByRole("figure");
+    expect(figure.closest("li")?.previousElementSibling).toBe(bcg);
+    expect(decode(figure.querySelector("svg") as Element)).toBe(BCG);
+    fireEvent.click(within(bcg).getByRole("button", { name: "Hide QR" }));
+    expect(screen.queryByRole("figure")).toBeNull();
+    const hepb = await rowOf("Hep B vaccine");
+    fireEvent.click(within(hepb).getByRole("button", { name: "Show QR" }));
+    expect((await screen.findByRole("figure")).closest("li")?.previousElementSibling).toBe(hepb);
+    expect(within(bcg).getByRole("button", { name: "Show QR" })).toBeTruthy();
+  });
+
   it("prints every card and inspects the raw payloads", async () => {
     vi.spyOn(window, "print").mockImplementation(() => undefined);
     mount(records());
