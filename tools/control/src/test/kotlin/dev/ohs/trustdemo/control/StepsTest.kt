@@ -121,7 +121,10 @@ class StepsTest {
         "meta",
         JsonObject(
           hospital.getValue("meta").jsonObject +
-            ("lastUpdated" to JsonPrimitive("2026-11-17T09:00:00Z"))
+            mapOf(
+              "lastUpdated" to JsonPrimitive("2026-11-17T09:00:00Z"),
+              "accounts" to buildJsonArray { add(reference("Organization/${hospital.text("id")}")) },
+            )
         ),
       )
       put(
@@ -202,6 +205,21 @@ class StepsTest {
     assertTrue(medplum.stored.getValue(patient.ref()).hasIdentifier(group.hospitalNumber))
     val receipts = state.recordsFor(state.expectations.getValue(Step.J41).last())
     assertEquals(listOf(receipt), receipts.map { it.ref() })
+  }
+
+  @Test
+  fun aHospitalNumberReusedInAGroupIsNotRead() = runTest {
+    val group = CodelabGroup(2)
+    val resetDay = LocalDate.parse("2026-11-14")
+    val medplum = kesaro(group)
+    medplum.admin.seedJ1(ig, ChronoUnit.DAYS.between(IG_J3, LocalDate.parse("2026-11-10")), group)
+    medplum.retyped(group.hospitalNumber, Newborn.SOMSAK.hospitalNumber)
+    medplum.admin.seedJ1(ig, ChronoUnit.DAYS.between(IG_J3, resetDay))
+
+    val state = stateOf(FakeStoryHapi(), medplum)
+
+    assertEquals(resetDay, state.resetDay)
+    assertEquals(1, state.recordsFor(state.expectations.getValue(Step.J1).first()).size)
   }
 
   @Test

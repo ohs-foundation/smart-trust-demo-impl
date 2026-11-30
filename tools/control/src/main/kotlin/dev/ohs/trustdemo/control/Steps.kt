@@ -164,7 +164,7 @@ private const val REGISTRATION =
   "http://ohs.dev/fhir/trust-demo/Questionnaire/TrustDemoHouseholdRegistration"
 private const val EPI_SYSTEM =
   "http://smart.who.int/trust-demo/CodeSystem/TrustDemoOnesaEpiSchedule"
-private const val UNRESOLVED_CLINIC = "Organization/unresolved"
+private const val UNRESOLVED = "Organization/unresolved"
 private const val REFERRAL_CODE = "http://snomed.info/sct|3457005"
 private const val HEPB_PRODUCT = "a3K3X000006MiiXUAS"
 private const val BCG_PRODUCT = "a3K3X000006MiisUAC"
@@ -291,13 +291,15 @@ val expectations: Map<Step, List<Expectation>> = expectationsFor(Newborn.SOMSAK,
 
 /**
  * What each step needs written for [newborn] within [scope], in story order: Onesa's searches keep
- * to the scope's facility, and the J4.1 receipt is searched under [clinic], the scope's clinic on
- * Medplum as `Organization/<id>`; left out, the receipt search finds nothing.
+ * to the scope's facility, J1's to [hospital] and the J4.1 receipt to [clinic], the scope's
+ * hospital and clinic on Medplum as `Organization/<id>`; left out, those Medplum searches find
+ * nothing.
  */
 fun expectationsFor(
   newborn: Newborn,
   scope: Scope,
-  clinic: String = UNRESOLVED_CLINIC,
+  hospital: String = UNRESOLVED,
+  clinic: String = UNRESOLVED,
 ): Map<Step, List<Expectation>> {
   val onesaOwn = newborn.onesaOwn
   val hospitalNumber = newborn.identifier
@@ -309,13 +311,16 @@ fun expectationsFor(
         Expectation(
           newborn.kesaroRecord,
           Server.MEDPLUM,
-          Query("Patient", mapOf("identifier" to hospitalNumber)),
+          Query("Patient", mapOf("identifier" to hospitalNumber, "_compartment" to hospital)),
           anyFound(),
         ),
         Expectation(
           "Birth doses (Hep B, BCG)",
           Server.MEDPLUM,
-          Query("Immunization", mapOf("patient.identifier" to hospitalNumber)),
+          Query(
+            "Immunization",
+            mapOf("patient.identifier" to hospitalNumber, "_compartment" to hospital),
+          ),
           { found, _ ->
             found.fields().filter { it.text("status") == "completed" }.coverBirthDoses()
           },
@@ -573,26 +578,26 @@ class StepEngine(
   /**
    * The reset day is the IG's J3 moved by the shift in the scope's Somsak's earliest issued card's
    * vaccination date; before J1 issues cards it is today. Any other newborn is found on Onesa
-   * through the fingerprints of the cards issued for their hospital number. A group whose hospital
-   * and clinic are not on Medplum is refused; the default demo before its first reset is not.
+   * through the fingerprints of the cards issued for their hospital number. Cards and J1 records
+   * count only when filed under the scope's hospital. A group whose hospital and clinic are not on
+   * Medplum is refused; the default demo before its first reset is not.
    */
   override suspend fun state(): StoryState = coroutineScope {
     val today = LocalDate.now(clock)
-    val accounts = async { kesaro.findAccounts(scope.group) }
+    val (hospital, clinic) =
+      kesaro.findAccounts(scope.group)
+        ?: scope.group?.let {
+          throw UsageError("Group ${it.number} is not set up — run `trust-demo groups add`")
+        }
+        ?: listOf(UNRESOLVED, UNRESOLVED)
     val anchor = Newborn(hospitalNumber).anchor
-    val cards = kesaro.searchResources(anchor.type, anchor.params)
+    val cards = kesaro.searchResources(anchor.type, anchor.params + ("_compartment" to hospital))
     val somsak = Newborn.somsak(scope.group)
     val newborn =
       if (hospitalNumber == somsak.hospitalNumber) somsak
       else Newborn(hospitalNumber, onesaIds(cards))
-    val clinic =
-      accounts.await()?.last()
-        ?: scope.group?.let {
-          throw UsageError("Group ${it.number} is not set up — run `trust-demo groups add`")
-        }
-        ?: UNRESOLVED_CLINIC
     val searches =
-      expectationsFor(newborn, scope, clinic)
+      expectationsFor(newborn, scope, hospital, clinic)
         .values
         .flatten()
         .groupBy { it.server to it.query }

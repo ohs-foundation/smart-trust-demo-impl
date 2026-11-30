@@ -54,13 +54,21 @@ private val SOMSAK_CARDS =
   mapOf("somsak-hepb" to "a3K3X000006MiiXUAS", "somsak-bcg" to "a3K3X000006MiisUAC")
 internal val CARDS = SOMSAK_CARDS.keys + WHO_CARDS.keys + "unknown-key-link"
 
-/** [somsak]'s printed [card], `somsak-hepb` or `somsak-bcg`; null until J1 prints it. */
-internal suspend fun MedplumAdmin.somsakCard(card: String, somsak: Newborn): String? =
-  searchResources("DocumentReference", mapOf("identifier" to somsak.identifier))
+/**
+ * [group]'s Somsak's printed [card], `somsak-hepb` or `somsak-bcg`, as filed under its hospital;
+ * null until J1 prints it.
+ */
+internal suspend fun MedplumAdmin.somsakCard(card: String, group: CodelabGroup?): String? {
+  val hospital = findAccounts(group)?.first() ?: return null
+  return searchResources(
+      "DocumentReference",
+      mapOf("identifier" to Newborn.somsak(group).identifier, "_compartment" to hospital),
+    )
     .mapNotNull { it.cardText() }
     .firstOrNull {
       runCatching { CardSigner.product(it) }.getOrNull() == SOMSAK_CARDS.getValue(card)
     }
+}
 
 class QrCommand : CliktCommand(name = "qr") {
   private val card by argument(help = "Which test card").choice(*CARDS.toTypedArray())
@@ -94,7 +102,7 @@ class QrCommand : CliktCommand(name = "qr") {
         env.require("MEDPLUM_SUPER_ADMIN_CLIENT_SECRET"),
         serverEngine(),
       )
-    kesaro.somsakCard(card, Newborn.somsak(group?.let(::CodelabGroup)))
+    kesaro.somsakCard(card, group?.let(::CodelabGroup))
       ?: throw UsageError("print the cards in J1 first")
   }
 

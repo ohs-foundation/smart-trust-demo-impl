@@ -108,11 +108,25 @@ class QrTest {
     medplum.admin.seedJ1(ig, days = 322)
     medplum.admin.seedJ1(ig, days = 322, group = group)
 
-    val card = assertNotNull(medplum.admin.somsakCard("somsak-hepb", Newborn.somsak(group)))
+    val card = assertNotNull(medplum.admin.somsakCard("somsak-hepb", group))
     assertEquals("Somsak2 SENGMANY", holder(card))
     assertEquals("a3K3X000006MiiXUAS", CardSigner.product(card))
-    val default = assertNotNull(medplum.admin.somsakCard("somsak-hepb", Newborn.SOMSAK))
+    val default = assertNotNull(medplum.admin.somsakCard("somsak-hepb", null))
     assertEquals("Somsak SENGMANY", holder(default))
+  }
+
+  @Test
+  fun aHospitalNumberReusedInAGroupIsNotPrinted() = runTest {
+    val group = CodelabGroup(2)
+    val medplum = FakeMedplum()
+    medplum.admin.seedBase(ig)
+    medplum.admin.seedBase(ig, group)
+    medplum.admin.seedJ1(ig, days = 322, group = group)
+    medplum.retyped(group.hospitalNumber, Newborn.SOMSAK.hospitalNumber)
+    medplum.admin.seedJ1(ig, days = 322)
+
+    val card = assertNotNull(medplum.admin.somsakCard("somsak-hepb", null))
+    assertEquals("Somsak SENGMANY", holder(card))
   }
 
   private fun holder(hc1: String): String {

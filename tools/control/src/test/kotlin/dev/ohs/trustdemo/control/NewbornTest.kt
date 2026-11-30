@@ -147,15 +147,22 @@ class NewbornTest {
 /** Seeds Medplum with a Patient and an issued card for [hospitalNumber]. */
 private suspend fun FakeMedplum.seedKesaro(hospitalNumber: String, hc1: String) {
   admin.seedBase(ig)
-  val project =
-    stored.values.first { it.igId() == "TrustDemoKesaroHospital" }.getValue("meta").jsonObject
+  val hospital = stored.values.first { it.igId() == "TrustDemoKesaroHospital" }
+  val filed =
+    JsonObject(
+      hospital.getValue("meta").jsonObject +
+        ("accounts" to
+          buildJsonArray {
+            add(buildJsonObject { put("reference", "Organization/${hospital.text("id")}") })
+          })
+    )
   fun record(type: String, id: String, extra: JsonObject) {
     stored["$type/$id"] =
       JsonObject(
         buildJsonObject {
           put("resourceType", type)
           put("id", id)
-          put("meta", JsonObject(project))
+          put("meta", filed)
           put(
             "identifier",
             buildJsonArray {

@@ -98,6 +98,12 @@ class FakeMedplum {
   fun decoded(igId: String): Resource =
     lenient.decodeFromJsonElement(Resource.serializer(), stored.values.single { it.igId() == igId })
 
+  /** Rewrites [from] to [to] in every record, as a participant reusing a hospital number would. */
+  fun retyped(from: String, to: String) =
+    stored.replaceAll { _, record ->
+      Json.parseToJsonElement("$record".replace(from, to)).jsonObject
+    }
+
   private fun write(type: String, id: String, body: String): String {
     val incoming = Json.parseToJsonElement(body).jsonObject
     val project = stored["$type/$id"]?.project()
