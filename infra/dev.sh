@@ -349,11 +349,13 @@ cmd_dashboard() {
     require_env_file
     load_env
     local reader="${ANALYTICS_READER_PASSWORD:?ANALYTICS_READER_PASSWORD is unset in .env}"
-    [[ "$reader" != *"'"* ]] || error "ANALYTICS_READER_PASSWORD may not contain a single quote."
+    [[ "$reader" =~ ^[A-Za-z0-9]+$ ]] || error "ANALYTICS_READER_PASSWORD must be letters and digits only."
     info "Granting Superset's read-only role..."
     printf '%s\n' \
         "DO \$\$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'dashboard_reader') THEN CREATE ROLE dashboard_reader; END IF; END \$\$;" \
         "ALTER ROLE dashboard_reader WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD '${reader}';" \
+        "ALTER ROLE dashboard_reader SET statement_timeout = '30s';" \
+        "REVOKE CONNECT ON DATABASE superset, postgres FROM PUBLIC;" \
         "GRANT CONNECT ON DATABASE analytics TO dashboard_reader;" \
         "GRANT USAGE ON SCHEMA public TO dashboard_reader;" \
         "GRANT SELECT ON ALL TABLES IN SCHEMA public TO dashboard_reader;" \
