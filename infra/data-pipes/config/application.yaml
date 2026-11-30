@@ -15,9 +15,6 @@ fhirdata:
   resourceList: "Patient,Organization,Immunization,Consent,AuditEvent"
 
   numThreads: 2
-
-  # A full run (trust-demo reset starts one) rebuilds the tables, so deleted records drop out
-  recreateSinkTables: true
   autoGenerateFlinkConfiguration: true
   fhirVersion: "R4"
   structureDefinitionsPath: "classpath:/r4-us-core-definitions"

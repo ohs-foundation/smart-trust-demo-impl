@@ -18,6 +18,7 @@ package dev.ohs.trustdemo.control
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpMethod
+import io.ktor.http.HttpStatusCode
 import java.net.ConnectException
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -26,27 +27,44 @@ import kotlinx.coroutines.test.runTest
 
 class PipelineTest {
   @Test
-  fun aFullRunWaitsForTheRunningPipeline() = runTest {
-    val statuses = ArrayDeque(listOf("RUNNING", "RUNNING", "IDLE"))
+  fun aRebuildWaitsForEachRunThenRebuildsTheTables() = runTest {
+    val statuses =
+      ArrayDeque(listOf("RUNNING", "IDLE", "RUNNING", "IDLE", "IDLE", "RUNNING", "IDLE"))
     val calls = mutableListOf<String>()
     val engine = MockEngine { request ->
-      calls += "${request.method.value} ${request.url.encodedPath}"
       if (request.method == HttpMethod.Get) {
-        respond("""{"pipelineStatus":"${statuses.removeFirst()}"}""")
+        respond("""{"pipelineStatus":"${statuses.removeFirstOrNull() ?: "IDLE"}"}""")
       } else {
+        calls += "POST ${request.url.parameters["runMode"]} after ${7 - statuses.size} looks"
         respond("SUCCESS")
       }
     }
 
-    Pipeline("http://pipeline", engine).startFullRun()
+    val said = Pipeline("http://pipeline", engine).rebuild()
 
-    assertEquals(listOf("GET /status", "GET /status", "GET /status", "POST /run"), calls)
+    assertEquals(listOf("POST FULL after 2 looks", "POST VIEWS after 5 looks"), calls)
+    assertEquals("Rebuilt the dashboard's tables from a full analytics run", said)
+  }
+
+  @Test
+  fun aRefusedRunIsReported() = runTest {
+    val engine = MockEngine { request ->
+      if (request.method == HttpMethod.Get) respond("""{"pipelineStatus":"IDLE"}""")
+      else respond("Another pipeline is running.", HttpStatusCode.InternalServerError)
+    }
+
+    val said = Pipeline("http://pipeline", engine).rebuild()
+
+    assertEquals(
+      "The analytics pipeline refused its FULL run: the dashboard shows deleted records until the next reset",
+      said,
+    )
   }
 
   @Test
   fun aStackWithoutThePipelineIsLeftAlone() = runTest {
     val engine = MockEngine { throw ConnectException("refused") }
 
-    assertNull(Pipeline("http://pipeline", engine).startFullRun())
+    assertNull(Pipeline("http://pipeline", engine).rebuild())
   }
 }

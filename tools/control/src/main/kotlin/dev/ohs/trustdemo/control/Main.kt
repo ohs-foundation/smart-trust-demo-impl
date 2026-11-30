@@ -168,7 +168,7 @@ class ResetCommand : StackCommand("reset") {
         "Reset HAPI at ${stack.hapiUrl} and Medplum at ${stack.medplumUrl}; clinic certificate in $secrets"
       }
     )
-    val analytics = stack.pipeline.startFullRun()
+    val analytics = stack.pipeline.rebuild()
     if (analytics != null) echo(analytics)
   }
 }
