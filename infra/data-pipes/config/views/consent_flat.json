@@ -1,6 +1,6 @@
 {
   "resourceType": "http://hl7.org/fhir/uv/sql-on-fhir/StructureDefinition/ViewDefinition",
-  "text": "Consent flat view — one row per VHL share a family made",
+  "text": "Consent flat view — one row per person a family made a VHL link for",
   "name": "consent_flat",
   "status": "draft",
   "resource": "Consent",

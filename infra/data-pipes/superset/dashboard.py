@@ -13,18 +13,28 @@ DATABASE = "Onesa analytics"
 SLUG = "onesa-access"
 VIEWER_ROLE = "Dashboard viewer"
 
+# A clinic's VHL reads carry the clinic certificate's name, which every group shares, so their
+# group comes from the facility of the patient read.
 ACCESS_SQL = """
-SELECT recorded AS at,
-       login,
-       CASE WHEN login ~* '^vilay' THEN 'CHW'
-            WHEN login ~* '^chanthason' THEN 'Nurse'
+SELECT a.recorded AS at,
+       a.login,
+       CASE WHEN a.login ~* '^vilay' THEN 'CHW'
+            WHEN a.login ~* '^chanthason' THEN 'Nurse'
+            WHEN a.login LIKE 'clinic-viewer%' THEN 'Clinic'
             ELSE 'Family' END AS persona,
-       CASE WHEN login ~ '[0-9]+$' THEN 'Group ' || lpad(substring(login FROM '([0-9]+)$'), 2, '0')
+       CASE WHEN n.number IS NOT NULL THEN 'Group ' || lpad(n.number, 2, '0')
             ELSE 'Demo' END AS codelab_group,
-       COALESCE(substring(query FROM '/fhir/([A-Za-z]+)'), split_part(entity_reference, '/', 1)) AS record_type,
-       interaction
-FROM audit_event_flat
-WHERE login IS NOT NULL
+       COALESCE(substring(a.query FROM '/fhir/([A-Za-z]+)'), split_part(a.entity_reference, '/', 1)) AS record_type,
+       a.interaction
+FROM audit_event_flat a
+LEFT JOIN (SELECT DISTINCT id, organization_id FROM patient_flat) p
+       ON a.login LIKE 'clinic-viewer%' AND a.entity_reference = 'Patient/' || p.id
+LEFT JOIN (SELECT DISTINCT id, name FROM organization_flat) o ON o.id = p.organization_id
+CROSS JOIN LATERAL (
+  SELECT CASE WHEN a.login LIKE 'clinic-viewer%' THEN substring(o.name FROM ' ([0-9]+)$')
+              ELSE substring(a.login FROM '([0-9]+)$') END AS number
+) n
+WHERE a.login IS NOT NULL
 """
 
 JOURNEY_SQL = """
@@ -60,7 +70,7 @@ LABELS = {
     "facility": "Facility",
     "children": "Children",
     "verified_doses": "Verified or given doses",
-    "shares": "VHL shares",
+    "shares": "VHL links",
 }
 
 
@@ -74,7 +84,7 @@ def charts(access, journey):
         [
             ("Children registered", journey, {"viz_type": "big_number_total", "metric": total("children", "Children")}, 3, 25),
             ("Doses verified or given", journey, {"viz_type": "big_number_total", "metric": total("verified_doses", "Doses")}, 3, 25),
-            ("VHL shares", journey, {"viz_type": "big_number_total", "metric": total("shares", "Shares")}, 3, 25),
+            ("VHL links", journey, {"viz_type": "big_number_total", "metric": total("shares", "Links")}, 3, 25),
             ("Requests, last 24 hours", access, {"viz_type": "big_number_total", "metric": REQUESTS, "adhoc_filters": LAST_24_HOURS}, 3, 25),
         ],
         [
@@ -277,7 +287,7 @@ def main():
         permission
         for permission in gamma.permissions
         if not permission.permission.name.startswith(("can_write", "can_add", "can_edit", "can_delete"))
-    ] + [security_manager.find_permission_view_menu("all_datasource_access", "all_datasource_access")]
+    ] + [security_manager.add_permission_view_menu("datasource_access", table.get_perm()) for table in (access, journey)]
     viewer = security_manager.find_user(username="viewer")
     if viewer is None:
         security_manager.add_user(
