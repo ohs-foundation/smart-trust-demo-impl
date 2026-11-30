@@ -17,6 +17,7 @@ package dev.ohs.trustdemo.control
 
 import dev.ohs.fhir.model.r4.ConceptMap
 import dev.ohs.fhir.model.r4.Group
+import dev.ohs.fhir.model.r4.Location
 import dev.ohs.fhir.model.r4.Patient
 import dev.ohs.fhir.model.r4.Practitioner
 import java.io.File
@@ -134,6 +135,9 @@ class SeedTest {
       bundle.allReferences().all { it in copied },
       "dangling: ${bundle.allReferences() - copied}",
     )
+    val locations = bundle.entryResources().filterIsInstance<Location>()
+    assertEquals(2, locations.size)
+    assertTrue(locations.all { it.name?.value?.endsWith(" 3") == true })
     val household = bundle.resource<Group>("TrustDemoHousehold-g3")
     assertEquals("Sengmany household 3", household.name?.value)
     assertEquals("HH-XXU-204-3", household.identifier.single().value?.value)

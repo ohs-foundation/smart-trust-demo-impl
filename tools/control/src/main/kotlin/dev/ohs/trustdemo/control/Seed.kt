@@ -23,6 +23,7 @@ import dev.ohs.fhir.model.r4.Enumeration
 import dev.ohs.fhir.model.r4.Group
 import dev.ohs.fhir.model.r4.HumanName
 import dev.ohs.fhir.model.r4.Identifier
+import dev.ohs.fhir.model.r4.Location
 import dev.ohs.fhir.model.r4.Organization
 import dev.ohs.fhir.model.r4.Patient
 import dev.ohs.fhir.model.r4.Practitioner
@@ -79,7 +80,7 @@ object Seed {
   fun groupBase(ig: List<Resource>, group: CodelabGroup): Bundle {
     val copies =
       ig.filterIsInstance<Organization>().filter { it.id == LOMARU }.map { numbered(it, group) } +
-        locations.map(::parse) +
+        locations.map { numbered(parse(it), group) } +
         ig
           .filterIsInstance<Practitioner>()
           .filter { it.id in keycloakUserIds }
@@ -295,6 +296,10 @@ object Seed {
         resource.copy(
           name = resource.name?.let { FhirString(value = "${it.value} ${group.number}") },
           identifier = resource.identifier + groupIdentifier(group),
+        )
+      is Location ->
+        resource.copy(
+          name = resource.name?.let { FhirString(value = "${it.value} ${group.number}") }
         )
       is Practitioner -> resource.copy(name = resource.name.map { renamed(it, group) })
       is Patient -> resource.copy(name = resource.name.map { renamed(it, group) })
