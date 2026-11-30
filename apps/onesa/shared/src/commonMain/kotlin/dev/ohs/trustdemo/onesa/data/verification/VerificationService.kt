@@ -241,7 +241,10 @@ class VerificationService(
     dose: String,
   ): ScanOutcome? {
     val found =
-      readImmunization(current, ScanTransactions.immunizationId(request.hc1)) ?: return null
+      readImmunization(
+        current,
+        ScanTransactions.immunizationId(request.hc1, request.organizationId),
+      ) ?: return null
     return if (found.reference("patient") == "Patient/${referral.patientId}") {
       purgeReplacedLocally(current, referral, dvc)
       post(current, ScanTransactions.alreadyImported(request))

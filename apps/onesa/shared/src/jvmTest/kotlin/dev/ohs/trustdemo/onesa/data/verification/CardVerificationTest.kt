@@ -60,6 +60,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 import kotlin.time.Instant
 import kotlinx.coroutines.Dispatchers
@@ -79,6 +80,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
 private const val MAP_ID = "TrustDemoProductToOnesaEpi"
+private const val FACILITY = "lomaru-dhc"
 private const val REASON = "Card spells the name as on the passport"
 
 class CardVerificationTest {
@@ -106,7 +108,7 @@ class CardVerificationTest {
             ),
           gdhcnDev = BundledTrustLists.gdhcnDev(InMemoryTrustListStorage()),
         ),
-      session = { RegistrationSession("token", "chanthason-id", "lomaru-dhc") },
+      session = { RegistrationSession("token", "chanthason-id", FACILITY) },
       httpClient = HttpClient(gateway.engine),
       baseUrl = "http://gateway/fhir",
       refresh = { true },
@@ -117,7 +119,7 @@ class CardVerificationTest {
   private val matching =
     DoseMatchService(
       repository = repository,
-      session = { RegistrationSession("token", "chanthason-id", "lomaru-dhc") },
+      session = { RegistrationSession("token", "chanthason-id", FACILITY) },
       httpClient = HttpClient(gateway.engine),
       baseUrl = "http://gateway/fhir",
       refresh = {
@@ -396,7 +398,7 @@ class CardVerificationTest {
     scan(hepB)
     scan(bcg)
     repository.upsert(
-      decode(gateway.immunizations.getValue(ScanTransactions.immunizationId(hepB)))
+      decode(gateway.immunizations.getValue(ScanTransactions.immunizationId(hepB, FACILITY)))
     )
   }
 
@@ -429,10 +431,10 @@ class CardVerificationTest {
     scan(hepB)
     scan(bcg)
     repository.upsert(
-      decode(gateway.immunizations.getValue(ScanTransactions.immunizationId(hepB)))
+      decode(gateway.immunizations.getValue(ScanTransactions.immunizationId(hepB, FACILITY)))
     )
     repository.upsert(
-      decode(gateway.immunizations.getValue(ScanTransactions.immunizationId(bcg)))
+      decode(gateway.immunizations.getValue(ScanTransactions.immunizationId(bcg, FACILITY)))
     )
 
     assertEquals(listOf("a3K3X000006MiiXUAS"), matching.unmatched(patientId).map { it.product })
@@ -480,12 +482,12 @@ class CardVerificationTest {
       val ig = igResource(example).getValue("vaccineCode").jsonObject
       val app =
         gateway.immunizations
-          .getValue(ScanTransactions.immunizationId(card))
+          .getValue(ScanTransactions.immunizationId(card, FACILITY))
           .getValue("vaccineCode")
       assertTrue(ig.getValue("coding").jsonArray.size >= 3, example)
       assertEquals(displayedCodings(ig), displayedCodings(app.jsonObject), example)
     }
-    val bcgText = gateway.immunizations.getValue(ScanTransactions.immunizationId(bcg))
+    val bcgText = gateway.immunizations.getValue(ScanTransactions.immunizationId(bcg, FACILITY))
     assertEquals(
       igResource("Immunization-TrustDemoJ3Bcg.json")
         .getValue("vaccineCode")
@@ -643,6 +645,14 @@ class CardVerificationTest {
   }
 
   @Test
+  fun aCardImportedByTwoFacilitiesGetsTwoImmunizationIdsAndByOneFacilityTwiceGetsOne() {
+    val first = ScanTransactions.immunizationId(hepB, FACILITY)
+
+    assertEquals(first, ScanTransactions.immunizationId(hepB, FACILITY))
+    assertNotEquals(first, ScanTransactions.immunizationId(hepB, "lomaru-dhc-g2"))
+  }
+
+  @Test
   fun aMapNamingAnotherDoseIsAChange() = runTest {
     importedDoses()
     mapNamesHepB("XXU-EPI-BCG")
@@ -680,7 +690,7 @@ class CardVerificationTest {
         val pending = assertIs<ScanCheck.Pending>(service.check(noy, card)).pending
         service.import(pending, REASON.takeIf { pending.nameDiffers })
         val imported =
-          gateway.immunizations.getValue(ScanTransactions.immunizationId(card))
+          gateway.immunizations.getValue(ScanTransactions.immunizationId(card, FACILITY))
         repository.upsert(decode(imported))
         codings(imported).map { it.first }
       }
@@ -716,7 +726,7 @@ class CardVerificationTest {
         ) {
           today
         },
-      session = { RegistrationSession("token", "chanthason-id", "lomaru-dhc") },
+      session = { RegistrationSession("token", "chanthason-id", FACILITY) },
       httpClient = HttpClient(gateway.engine),
       baseUrl = "http://gateway/fhir",
       refresh = refresh,
@@ -895,7 +905,7 @@ class CardVerificationTest {
       val syncing =
         DoseMatchService(
           repository = repository,
-          session = { RegistrationSession("token", "chanthason-id", "lomaru-dhc") },
+          session = { RegistrationSession("token", "chanthason-id", FACILITY) },
           httpClient = HttpClient(gateway.engine),
           baseUrl = "http://gateway/fhir",
           refresh = {
@@ -974,7 +984,7 @@ class CardVerificationTest {
     val failing =
       DoseMatchService(
         repository = repository,
-        session = { RegistrationSession("token", "chanthason-id", "lomaru-dhc") },
+        session = { RegistrationSession("token", "chanthason-id", FACILITY) },
         httpClient = HttpClient(gateway.engine),
         baseUrl = "http://gateway/fhir",
         refresh = { error("offline") },
@@ -1077,7 +1087,7 @@ class CardVerificationTest {
           ) {
             Day.parse("2026-01-20")
           },
-        session = { RegistrationSession("token", "chanthason-id", "lomaru-dhc") },
+        session = { RegistrationSession("token", "chanthason-id", FACILITY) },
         httpClient = HttpClient(gateway.engine),
         baseUrl = "http://gateway/fhir",
         refresh = { true },

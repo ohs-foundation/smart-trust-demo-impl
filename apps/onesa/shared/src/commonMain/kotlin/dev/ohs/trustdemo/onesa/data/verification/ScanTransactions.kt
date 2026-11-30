@@ -119,11 +119,17 @@ object ScanTransactions {
 
   private val json = FhirJson.instance
 
-  /** The Immunization's id, fixed by the card so that importing it twice writes one record. */
-  fun immunizationId(hc1: String): String = idFrom(CertificateFingerprint.of(hc1))
+  /**
+   * The Immunization's id, fixed by the card and the importing facility, so that importing it twice
+   * there writes one record and no other facility meets that record.
+   */
+  fun immunizationId(hc1: String, organizationId: String): String =
+    idFrom(CertificateFingerprint.of("$organizationId:${CertificateFingerprint.of(hc1)}"))
 
-  private fun provenanceId(hc1: String): String =
-    idFrom(CertificateFingerprint.of("provenance:${CertificateFingerprint.of(hc1)}"))
+  private fun provenanceId(hc1: String, organizationId: String): String =
+    idFrom(
+      CertificateFingerprint.of("provenance:$organizationId:${CertificateFingerprint.of(hc1)}")
+    )
 
   internal fun idFrom(digest: String): String {
     val hex = digest.take(32).toCharArray()
@@ -148,7 +154,7 @@ object ScanTransactions {
     overrideReason: String? = null,
   ): JsonObject {
     val dvc = card.dvc
-    val immunizationId = immunizationId(request.hc1)
+    val immunizationId = immunizationId(request.hc1, request.organizationId)
     val unverified =
       DvcFhirMapper.map(
           dvc,
@@ -180,7 +186,7 @@ object ScanTransactions {
       ),
       createEntry(
         "Provenance",
-        provenanceId(request.hc1),
+        provenanceId(request.hc1, request.organizationId),
         provenance(provenance, request.patientId, card, reported, overrideReason),
       ),
       createEntry("AuditEvent", request.newId(), audit(request, Result.Imported(overrideReason))),
