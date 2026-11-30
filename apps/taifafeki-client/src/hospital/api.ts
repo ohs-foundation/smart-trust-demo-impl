@@ -18,7 +18,6 @@ import { readCardTexts, type CardText } from "../server/cards";
 import type { Card } from "./cards";
 
 const IG_ID_SYSTEM = "http://ohs.dev/fhir/trust-demo/ig-id";
-const HOSPITAL_LOCATION = "TrustDemoKesaroHospitalLoc";
 
 export interface Product {
   code: string;
@@ -38,7 +37,7 @@ export async function readContext(
   const [hospital, practitioner, location] = await Promise.all([
     medplum.readResource("Organization", hospitalId),
     medplum.readResource("Practitioner", practitionerId),
-    medplum.searchOne("Location", { identifier: `${IG_ID_SYSTEM}|${HOSPITAL_LOCATION}` }),
+    medplum.searchOne("Location", { organization: `Organization/${hospitalId}` }),
   ]);
   if (!location?.id) throw new Error("The hospital's location is not set up on Medplum.");
   return { hospitalId, practitionerId, locationId: location.id, hospital, practitioner, location };

@@ -25,7 +25,8 @@ function mount(organization: string) {
     getProfile: () => ({ resourceType: "Practitioner", id: "anan-id" }),
     getAccessToken: () => "anan-token",
     searchResources,
-    searchOne: async (type: string) => (type === "Location" ? { resourceType: "Location", id: "loc-1" } : undefined),
+    searchOne: async (type: string, params: Record<string, string>) =>
+      type === "Location" && params.organization === `Organization/${organization}` ? { resourceType: "Location", id: "loc-1" } : undefined,
     readResource,
     valueSetExpand: async () => ({ expansion: { contains: PRODUCTS } }),
     executeBatch,
