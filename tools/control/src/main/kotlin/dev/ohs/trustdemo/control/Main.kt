@@ -79,6 +79,8 @@ private class Stack(env: StackEnv, envFile: Path) {
   val secretsDir = urls.secretsDir
   val watchPort = urls.watchPort
   val onesa = FhirServer(hapiUrl, { null }, serverEngine())
+  val pipeline =
+    Pipeline("http://127.0.0.1:${env.optional("PIPELINE_PORT") ?: "8090"}", serverEngine())
   val keycloak by lazy {
     KeycloakAdmin(
       urls.keycloakAdmin,
@@ -166,6 +168,8 @@ class ResetCommand : StackCommand("reset") {
         "Reset HAPI at ${stack.hapiUrl} and Medplum at ${stack.medplumUrl}; clinic certificate in $secrets"
       }
     )
+    val analytics = stack.pipeline.startFullRun()
+    if (analytics != null) echo(analytics)
   }
 }
 
