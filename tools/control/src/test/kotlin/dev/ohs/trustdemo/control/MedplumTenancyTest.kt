@@ -62,6 +62,9 @@ class MedplumTenancyTest {
       assertEquals("$type?_compartment=%organization", rule["criteria"]?.jsonPrimitive?.content)
     }
     assertTrue(rules.none { it["resourceType"]?.jsonPrimitive?.content == "Binary" })
+    val device = rules.single { it.getValue("resourceType").jsonPrimitive.content == "Device" }
+    assertNull(device["criteria"])
+    assertEquals("true", device["readonly"]?.jsonPrimitive?.content)
   }
 
   @Test

@@ -86,6 +86,7 @@ private val READ_ONLY =
     "ValueSet",
   )
 private val READ_WRITE = listOf("Patient", "Immunization", "Provenance", "DocumentReference")
+// The clinic viewer Device is not here: every group's clinic signs its receipts with it.
 private val IN_COMPARTMENT =
   listOf(
     "Patient",
@@ -94,7 +95,6 @@ private val IN_COMPARTMENT =
     "DocumentReference",
     "Location",
     "PractitionerRole",
-    "Device",
   )
 
 private val fhirJson = Json { ignoreUnknownKeys = true }
