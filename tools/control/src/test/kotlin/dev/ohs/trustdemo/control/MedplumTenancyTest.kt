@@ -178,6 +178,10 @@ class MedplumTenancyTest {
         .jsonPrimitive
         .content,
     )
+    assertEquals(
+      "Dr Anan4",
+      anan.getValue("name").jsonArray.first().jsonObject.getValue("text").jsonPrimitive.content,
+    )
     val location = medplum.stored.values.single { it.igId() == "TrustDemoKesaroHospitalLoc-g4" }
     assertEquals(
       listOf("Organization/${medplum.organizationId("TrustDemoKesaroHospital-g4")}"),

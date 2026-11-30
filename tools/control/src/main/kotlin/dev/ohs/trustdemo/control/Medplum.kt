@@ -309,11 +309,13 @@ class MedplumAdmin(
   private fun withGiven(resource: JsonObject, group: CodelabGroup): JsonObject {
     val names = resource.getValue("name").jsonArray.map { it.jsonObject }
     val given = names.first().getValue("given").jsonArray
+    val text = names.first()["text"]?.text()?.let { "text" to JsonPrimitive(group.named(it)) }
     val first =
       JsonObject(
         names.first() +
           ("given" to
-            JsonArray(listOf(JsonPrimitive(group.named(given.first().text()))) + given.drop(1)))
+            JsonArray(listOf(JsonPrimitive(group.named(given.first().text()))) + given.drop(1))) +
+          listOfNotNull(text)
       )
     return JsonObject(resource + ("name" to JsonArray(listOf(first) + names.drop(1))))
   }
