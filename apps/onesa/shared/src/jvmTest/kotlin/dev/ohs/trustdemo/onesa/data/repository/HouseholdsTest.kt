@@ -26,6 +26,12 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.LocalDate
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
 
 /** The household and referral screens read the IG's own records. */
 class HouseholdsTest {
@@ -60,6 +66,66 @@ class HouseholdsTest {
     assertEquals(
       HouseholdRoles(),
       householdRoles(group.copy(managingEntity = null), listOf(bounmy, khamla), emptyList()),
+    )
+  }
+
+  @Test
+  fun aSpouseLinkNamesASpouseAndNeverAChild() {
+    fun spouse(id: String, of: Patient) =
+      FhirJson.instance.decodeFromString(
+        RelatedPerson.serializer(),
+        """{"resourceType":"RelatedPerson","id":"$id","patient":{"reference":"Patient/${of.id}"},
+          "relationship":[{"coding":[{"system":"http://terminology.hl7.org/CodeSystem/v3-RoleCode",
+          "code":"SPS"}]}]}""",
+      )
+    fun Patient.linkedFirst(to: RelatedPerson, keep: Boolean): Patient {
+      val json = FhirJson.instance.encodeToJsonElement(Patient.serializer(), this).jsonObject
+      val own = buildJsonObject {
+        put("other", buildJsonObject { put("reference", "RelatedPerson/${to.id}") })
+        put("type", "seealso")
+      }
+      val links =
+        JsonArray(listOf(own) + if (keep) json["link"]?.jsonArray.orEmpty() else emptyList())
+      return FhirJson.instance.decodeFromJsonElement(
+        Patient.serializer(),
+        JsonObject(json + ("link" to links)),
+      )
+    }
+    val bounmySpouse = spouse("TrustDemoBounmySpouse", khamla)
+    val khamlaSpouse = spouse("TrustDemoKhamlaSpouse", bounmy)
+    val spouses = listOf(bounmySpouse, khamlaSpouse)
+
+    assertEquals(
+      HouseholdRoles(
+        relations = mapOf("TrustDemoBounmyPatient" to "SPS", "TrustDemoKhamlaPatient" to "SPS")
+      ),
+      householdRoles(
+        group.copy(managingEntity = null),
+        listOf(
+          bounmy.linkedFirst(bounmySpouse, keep = false),
+          khamla.linkedFirst(khamlaSpouse, keep = false),
+        ),
+        spouses,
+      ),
+    )
+    val registered =
+      householdRoles(
+        group,
+        listOf(
+          bounmy.linkedFirst(bounmySpouse, keep = true),
+          khamla.linkedFirst(khamlaSpouse, keep = true),
+          somsak,
+        ),
+        spouses + related,
+      )
+    assertEquals("TrustDemoBounmyPatient", registered.headMemberId)
+    assertEquals(
+      mapOf(
+        "TrustDemoBounmyPatient" to "FTH",
+        "TrustDemoKhamlaPatient" to "MTH",
+        "TrustDemoSomsak" to "CHILD",
+      ),
+      registered.relations,
     )
   }
 

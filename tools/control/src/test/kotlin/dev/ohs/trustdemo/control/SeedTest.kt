@@ -20,6 +20,7 @@ import dev.ohs.fhir.model.r4.Group
 import dev.ohs.fhir.model.r4.Location
 import dev.ohs.fhir.model.r4.Patient
 import dev.ohs.fhir.model.r4.Practitioner
+import dev.ohs.fhir.model.r4.RelatedPerson
 import java.io.File
 import java.time.LocalDate
 import kotlin.test.Test
@@ -44,10 +45,21 @@ class SeedTest {
   }
 
   @Test
-  fun bounmysPatientHasNoLinkYetAndBelongsToLomaru() {
-    val bounmy = Seed.onesaBase(ig).resource<Patient>("TrustDemoBounmyPatient")
-    assertTrue(bounmy.link.isEmpty())
-    assertEquals("Organization/TrustDemoLomaruDhc", bounmy.managingOrganizationRef())
+  fun eachParentLinksToThemselvesAsTheOthersSpouse() {
+    listOf(Seed.onesaBase(ig) to "", Seed.groupBase(ig, CodelabGroup(3)) to "-g3").forEach {
+      (bundle, suffix) ->
+      listOf("Bounmy" to "Khamla", "Khamla" to "Bounmy").forEach { (parent, partner) ->
+        val patient = bundle.resource<Patient>("TrustDemo${parent}Patient$suffix")
+        val spouse = bundle.resource<RelatedPerson>("TrustDemo${parent}Spouse$suffix")
+        assertEquals(
+          listOf("RelatedPerson/TrustDemo${parent}Spouse$suffix"),
+          patient.link.map { it.other.reference?.value },
+        )
+        assertEquals("Patient/TrustDemo${partner}Patient$suffix", spouse.patient.reference?.value)
+        assertEquals("SPS", spouse.relationship.single().coding.single().code?.value)
+        assertEquals("Organization/TrustDemoLomaruDhc$suffix", patient.managingOrganizationRef())
+      }
+    }
   }
 
   @Test

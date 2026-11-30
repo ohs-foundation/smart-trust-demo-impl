@@ -69,6 +69,21 @@ object Seed {
         "partOf":{"reference":"Location/TrustDemoLomaruDhcLoc"}}""",
     )
 
+  /**
+   * Each parent as the other's spouse (owner, 30 Nov; not in the IG), linked from their own
+   * Patient, so either parent's wallet reads the household before a child is registered: the
+   * gateway finds a family login's household through the RelatedPersons its Patient links to.
+   */
+  private val spouses =
+    listOf(BOUNMY to KHAMLA, KHAMLA to BOUNMY).map { (parent, partner) ->
+      """{"resourceType":"RelatedPerson","id":"${spouseOf(parent)}","active":true,
+        "patient":{"reference":"Patient/$partner"},
+        "relationship":[{"coding":[{"system":"http://terminology.hl7.org/CodeSystem/v3-RoleCode",
+          "code":"SPS","display":"spouse"}]}]}"""
+    }
+
+  private fun spouseOf(parent: String) = parent.replace("Patient", "Spouse")
+
   private val roles =
     listOf(
       role("TrustDemoVilayRole", "TrustDemoVilay", "TrustDemoVillage04", "chw"),
@@ -89,6 +104,7 @@ object Seed {
           .filterIsInstance<Patient>()
           .filter { it.id in PARENT_PATIENTS.split(',') }
           .map { numbered(parent(it), group) } +
+        spouses.map(::parse) +
         ig
           .filterIsInstance<Group>()
           .filter { it.id == "TrustDemoHousehold" }
@@ -117,6 +133,7 @@ object Seed {
           .filterIsInstance<Patient>()
           .filter { it.id in PARENT_PATIENTS.split(',') }
           .map(::parent) +
+        spouses.map(::parse) +
         ig.filterIsInstance<Group>().filter { it.id == "TrustDemoHousehold" }.map(::withParentsOnly)
     return Bundle(
       type = Enumeration(value = Bundle.BundleType.Transaction),
@@ -275,7 +292,16 @@ object Seed {
     } ?: practitioner
 
   private fun parent(patient: Patient) =
-    patient.copy(link = emptyList(), managingOrganization = reference("Organization/$LOMARU"))
+    patient.copy(
+      link =
+        listOf(
+          Patient.Link(
+            other = reference("RelatedPerson/${spouseOf(patient.id.orEmpty())}"),
+            type = Enumeration(value = Patient.LinkType.Seealso),
+          )
+        ),
+      managingOrganization = reference("Organization/$LOMARU"),
+    )
 
   private fun withParentsOnly(group: Group): Group {
     val parents =

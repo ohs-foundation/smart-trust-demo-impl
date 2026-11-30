@@ -34,7 +34,9 @@ data class HouseholdRoles(
  * Reads the household's roles from its records: the head is the member the Group's `managingEntity`
  * names, directly or through the RelatedPerson the member's Patient links to; a parent's
  * relationship is the RoleCode on that RelatedPerson; a child is the patient those RelatedPersons
- * relate to. A member none of these name has no role.
+ * relate to. A spouse's RelatedPerson, which lets the parents read each other before a child is
+ * registered, gives a role only to a member linked to nothing else, and names no child. A member
+ * none of these name has no role.
  */
 fun householdRoles(
   group: Group,
@@ -47,8 +49,8 @@ fun householdRoles(
     }
   val parents =
     members.mapNotNull { member ->
-      val person = related.firstOrNull { "RelatedPerson/${it.id}" in linked[member.id].orEmpty() }
-      person?.let { member to it }
+      val own = related.filter { "RelatedPerson/${it.id}" in linked[member.id].orEmpty() }
+      (own.firstOrNull { !it.isSpouse() } ?: own.firstOrNull())?.let { member to it }
     }
   val head = group.managingEntity?.reference?.value
   val relations = buildMap {
@@ -60,7 +62,11 @@ fun householdRoles(
         ?.value
         ?.let { code -> member.id?.let { put(it, code) } }
     }
-    val children = parents.mapNotNull { (_, person) -> person.patient.reference?.value }.toSet()
+    val children =
+      parents
+        .filterNot { (_, person) -> person.isSpouse() }
+        .mapNotNull { (_, person) -> person.patient.reference?.value }
+        .toSet()
     members
       .filter { "Patient/${it.id}" in children }
       .forEach { child -> child.id?.let { put(it, "CHILD") } }
@@ -137,3 +143,10 @@ fun displayAge(birthDate: String?, today: LocalDate): String? {
 private const val WEEKS_UNTIL_DAYS = 16 * 7
 
 private const val ROLE_CODE_SYSTEM = "http://terminology.hl7.org/CodeSystem/v3-RoleCode"
+
+private val SPOUSE_CODES = setOf("SPS", "HUSB", "WIFE")
+
+private fun RelatedPerson.isSpouse(): Boolean =
+  relationship
+    .flatMap { it.coding }
+    .any { it.system?.value == ROLE_CODE_SYSTEM && it.code?.value in SPOUSE_CODES }
