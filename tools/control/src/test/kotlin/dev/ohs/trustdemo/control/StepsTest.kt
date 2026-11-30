@@ -184,13 +184,15 @@ class StepsTest {
     medplum.admin.seedJ1(ig, ChronoUnit.DAYS.between(IG_J3, LocalDate.parse("2026-11-10")))
     medplum.admin.seedJ1(ig, ChronoUnit.DAYS.between(IG_J3, resetDay), group)
     medplum.receipt("TrustDemoKesaroClinic")
-    val receipt = medplum.receipt("TrustDemoKesaroClinic-g2")
+    val receipt = medplum.receipt("TrustDemoKesaroClinic-g2", about = "Two-consent")
+    medplum.receipt("TrustDemoKesaroClinic-g2", about = "Twenty-consent")
     val born = Dates(resetDay, moved = true).birthDate
     val hapi =
       FakeStoryHapi(
         registered("Default", "Somsak", LOMARU, born) +
           registered("Two", "Somsak2", "$LOMARU-g2", born) +
-          registered("Twenty", "Somsak20", "$LOMARU-g20", born)
+          registered("Twenty", "Somsak20", "$LOMARU-g20", born) +
+          listOf(consent("Two"), consent("Twenty"))
       )
 
     val state = stateOf(hapi, medplum, group)
@@ -464,10 +466,27 @@ private fun dose(
     put("vaccineCode", coded(*listOfNotNull(PREQUAL to product, schedule).toTypedArray()))
   }
 
-/** Files a VHL receipt under the clinic with IG id [clinic], as the facility client does. */
-private fun FakeMedplum.receipt(clinic: String): String {
+/** [child]'s consent to share their summary. */
+private fun consent(child: String) =
+  record("Consent", "$child-consent") {
+    putJsonObject("meta") {
+      putJsonArray("profile") {
+        add("http://smart.who.int/trust-phw/StructureDefinition/PHWExplicitConsent")
+      }
+    }
+    put("status", "active")
+    put("scope", coded("http://terminology.hl7.org/CodeSystem/consentscope" to "patient-privacy"))
+    putJsonArray("category") { add(coded("http://loinc.org" to "59284-0")) }
+    put("patient", reference("Patient/$child"))
+  }
+
+/**
+ * Files a VHL receipt under the clinic with IG id [clinic], as the facility client does, citing the
+ * Onesa consent with id [about] the summary was shared under.
+ */
+private fun FakeMedplum.receipt(clinic: String, about: String? = null): String {
   val account = stored.entries.single { it.value.igId() == clinic }.key
-  val id = "receipt-$clinic"
+  val id = listOfNotNull("receipt", clinic, about).joinToString("-")
   stored["Provenance/$id"] = buildJsonObject {
     put("resourceType", "Provenance")
     put("id", id)
@@ -481,6 +500,14 @@ private fun FakeMedplum.receipt(clinic: String): String {
     put("recorded", "${TODAY}T10:00:00Z")
     putJsonArray("target") { addJsonObject { put("display", "Patient summary from Onesa") } }
     putJsonArray("agent") { addJsonObject { put("who", reference("Practitioner/anan")) } }
+    if (about != null) {
+      putJsonArray("entity") {
+        addJsonObject {
+          put("role", "source")
+          put("what", reference("http://smart.who.int/trust-demo/Consent/$about"))
+        }
+      }
+    }
   }
   return "Provenance/$id"
 }

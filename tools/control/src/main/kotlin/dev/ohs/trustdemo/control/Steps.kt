@@ -159,6 +159,9 @@ internal const val HOSPITAL_NUMBER_SYSTEM = "http://smart.who.int/trust-demo/sid
 private const val SOMSAK_HOSPITAL_NUMBER = "CRH-HN-68-104377"
 internal const val HOSPITAL_NUMBER = "$HOSPITAL_NUMBER_SYSTEM|$SOMSAK_HOSPITAL_NUMBER"
 private const val NOT_REGISTERED = "not-registered-on-onesa"
+private const val ACTIVE_CONSENT = "Active consent"
+private const val RECEIPT = "Receipt provenance"
+private val CITED_CONSENT = Regex("/Consent/([^/?#]+)")
 private const val DESIGN = "http://smart.who.int/trust-demo/StructureDefinition"
 private const val REGISTRATION =
   "http://ohs.dev/fhir/trust-demo/Questionnaire/TrustDemoHouseholdRegistration"
@@ -478,7 +481,7 @@ fun expectationsFor(
     Step.J40 to
       listOf(
         Expectation(
-          "Active consent",
+          ACTIVE_CONSENT,
           Server.HAPI,
           hapi(
             "Consent",
@@ -508,7 +511,7 @@ fun expectationsFor(
           anyFound(),
         ),
         Expectation(
-          "Receipt provenance",
+          RECEIPT,
           Server.MEDPLUM,
           Query(
             "Provenance",
@@ -604,7 +607,25 @@ class StepEngine(
         }
     val found = searches.awaitAll().flatMap { (labels, records) -> labels.map { it to records } }
     val resetDay = if (newborn.followedByName) resetDayFrom(cards) else null
-    StoryState(today, resetDay ?: today, found.toMap(), newborn, scope)
+    StoryState(today, resetDay ?: today, newbornsReceiptsOnly(found.toMap()), newborn, scope)
+  }
+
+  /**
+   * Keeps the J4.1 receipts that cite one of the newborn's own consents: a link is shared on
+   * purpose, so the clinic's receipts may be about anyone's summary.
+   */
+  private fun newbornsReceiptsOnly(
+    found: Map<String, List<Resource>>
+  ): Map<String, List<Resource>> {
+    val consents = found[ACTIVE_CONSENT].orEmpty().mapNotNull { it.id }.toSet()
+    val receipts =
+      found[RECEIPT].orEmpty().filter { receipt ->
+        receipt.fields()["entity"]?.jsonArray.orEmpty().any { entity ->
+          val cited = entity.jsonObject["what"]?.jsonObject?.text("reference").orEmpty()
+          CITED_CONSENT.find(cited)?.groupValues?.get(1) in consents
+        }
+      }
+    return found + (RECEIPT to receipts)
   }
 
   private suspend fun onesaIds(cards: List<Resource>): List<String> {
