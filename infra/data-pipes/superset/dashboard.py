@@ -214,7 +214,8 @@ def main():
         db.session.add(table)
         db.session.flush()
         table.fetch_metadata()
-        table.metrics = [SqlMetric(metric_name="count", expression="COUNT(*)", verbose_name="Requests")]
+        if not any(metric.metric_name == "count" for metric in table.metrics):
+            table.metrics.append(SqlMetric(metric_name="count", expression="COUNT(*)"))
         if temporal:
             table.main_dttm_col = temporal
             for column in table.columns:

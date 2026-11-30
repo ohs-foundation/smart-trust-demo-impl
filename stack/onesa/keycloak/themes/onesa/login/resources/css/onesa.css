@@ -76,4 +76,5 @@ a { color: var(--brand); text-underline-offset: 2px }
 .onesa-card .onesa-btn { margin-top: 2px }
 
 .onesa-form-actions { display: flex; flex-direction: column; gap: 6px }
+.onesa-form-actions .onesa-btn { width: 100% }
 .onesa-caption { margin: 0; font: 11px/1.45 var(--mono); color: var(--s500); text-align: center }
