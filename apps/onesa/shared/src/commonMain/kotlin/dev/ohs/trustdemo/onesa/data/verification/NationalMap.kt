@@ -24,6 +24,13 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
+/**
+ * Marks a map element added from a nurse's adjudication (`valueBoolean` true): it proposes her
+ * choice to the next nurse, but an import is coded only from the elements seeded nationally.
+ */
+internal const val LEARNED_EQUIVALENCE =
+  "http://ohs.dev/fhir/trust-demo/StructureDefinition/learned-equivalence"
+
 /** The synced copy of the national `ProductToOnesaEpi` map, and what it says. */
 internal class NationalMap(private val repository: FhirRepository) {
   private val json = FhirJson.instance
@@ -36,12 +43,18 @@ internal class NationalMap(private val repository: FhirRepository) {
       .firstOrNull { it.text("url") == ScanTransactions.EPI_MAP }
       ?.text("id")
 
-  suspend fun epiCodes(): Map<String, String> =
+  /** The schedule code each product maps to, whether seeded nationally or learned. */
+  suspend fun epiCodes(): Map<String, String> = codes(learned = true)
+
+  /** Like [epiCodes], without the entries learned from a nurse's adjudication. */
+  suspend fun seededEpiCodes(): Map<String, String> = codes(learned = false)
+
+  private suspend fun codes(learned: Boolean): Map<String, String> =
     repository
       .all("ConceptMap")
       .map { it.toJson() }
       .filter { it.text("url") == ScanTransactions.EPI_MAP }
-      .map(::epiCodesOf)
+      .map { epiCodesOf(it, learned) }
       .fold(emptyMap()) { all, codes -> all + codes }
 
   /** The display of each dose code in the synced national schedule code system. */
@@ -61,8 +74,8 @@ internal class NationalMap(private val repository: FhirRepository) {
     json.encodeToJsonElement(Resource.serializer(), this).jsonObject
 }
 
-/** The schedule code each product maps to in [map]. */
-internal fun epiCodesOf(map: JsonObject): Map<String, String> =
+/** The schedule code each product maps to in [map]; without [learned], its seeded entries only. */
+internal fun epiCodesOf(map: JsonObject, learned: Boolean = true): Map<String, String> =
   map["group"]
     ?.jsonArray
     .orEmpty()
@@ -72,12 +85,19 @@ internal fun epiCodesOf(map: JsonObject): Map<String, String> =
         it.text("target") == ScanTransactions.EPI_SYSTEM
     }
     .flatMap { it["element"]?.jsonArray.orEmpty() }
+    .map { it.jsonObject }
+    .filter { learned || !it.isLearned() }
     .mapNotNull { element ->
-      val product = element.jsonObject.text("code")
-      val target = element.jsonObject["target"]?.jsonArray?.firstOrNull()?.jsonObject?.text("code")
+      val product = element.text("code")
+      val target = element["target"]?.jsonArray?.firstOrNull()?.jsonObject?.text("code")
       if (product != null && target != null) product to target else null
     }
     .toMap()
+
+private fun JsonObject.isLearned(): Boolean =
+  this["extension"]?.jsonArray.orEmpty().any {
+    it.jsonObject.text("url") == LEARNED_EQUIVALENCE && it.jsonObject.text("valueBoolean") == "true"
+  }
 
 internal fun JsonObject.text(name: String): String? = this[name]?.jsonPrimitive?.contentOrNull
 

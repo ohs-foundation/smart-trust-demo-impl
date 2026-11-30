@@ -82,7 +82,8 @@ sealed interface MatchOutcome {
  *
  * Rule 1 (a reported dose is not imported) never reaches the picker; rule 4 (she says none fits)
  * writes nothing and the dose stays unmapped. Each child's dose is confirmed on its own, so a dose
- * whose product the map already names is coded without touching the map.
+ * whose product the map already names is coded without touching the map. The pair she adds is
+ * marked as learned: it proposes her choice to the next nurse but never codes an import.
  */
 class DoseMatchService(
   private val repository: FhirRepository,
@@ -234,7 +235,9 @@ class DoseMatchService(
     return "W/\"${checkNotNull(id) { "The gateway sent no version for ${resource.text("id")}." }}\""
   }
 
-  /** [map] with the product's element added to the product-to-schedule group. */
+  /**
+   * [map] with the product's element, marked as learned, added to the product-to-schedule group.
+   */
   private fun withElement(
     map: JsonObject,
     product: String,
@@ -242,6 +245,14 @@ class DoseMatchService(
     now: Instant,
   ): JsonObject {
     val element = buildJsonObject {
+      putJsonArray("extension") {
+        add(
+          buildJsonObject {
+            put("url", LEARNED_EQUIVALENCE)
+            put("valueBoolean", true)
+          }
+        )
+      }
       put("code", product)
       NewbornRegistration.productDisplay(product)?.let { put("display", it) }
       putJsonArray("target") {

@@ -193,7 +193,7 @@ class VerificationService(
           request,
           pending.card,
           replaced,
-          epiCodes(),
+          seededEpiCodes(),
           scheduleDisplays(),
           overrideReason,
         ),
@@ -278,7 +278,8 @@ class VerificationService(
   private fun JsonObject.reference(name: String): String? =
     this[name]?.jsonObject?.get("reference")?.jsonPrimitive?.contentOrNull
 
-  private suspend fun epiCodes(): Map<String, String> = NationalMap(repository).epiCodes()
+  private suspend fun seededEpiCodes(): Map<String, String> =
+    NationalMap(repository).seededEpiCodes()
 
   private suspend fun scheduleDisplays(): Map<String, String> =
     NationalMap(repository).scheduleDisplays()

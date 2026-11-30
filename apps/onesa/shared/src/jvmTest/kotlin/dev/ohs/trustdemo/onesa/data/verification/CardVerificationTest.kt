@@ -622,22 +622,48 @@ class CardVerificationTest {
   }
 
   @Test
-  fun aLaterHepBCardImportsWithBothCodingsOnceMapped() = runTest {
+  fun aHepBCardImportedAfterAnotherChildsConfirmationWaitsForItsNurse() = runTest {
     importedDoses()
     matching.confirm(matching.unmatched(patientId).single(), hepBChoice)
     repository.upsert(decode(gateway.conceptMaps.getValue(MAP_ID)))
-    gateway.immunizations.remove(ScanTransactions.immunizationId(hepB))
+    val noy = Referral("referral-2", "noy-id", "Noy Sengmany")
+    repository.upsert(
+      decode(
+        FhirJson.instance
+          .parseToJsonElement(
+            """{"resourceType":"Patient","id":"noy-id","birthDate":"2026-01-01",
+            "name":[{"family":"Sengmany","given":["Noy"]}]}"""
+          )
+          .jsonObject
+      )
+    )
+    val cards =
+      listOf("a3K3X000006MiiXUAS", "a3K3X000006MiisUAC").map {
+        SignedCards.dvc(StandIn.XXR_CARD, nowSeconds, it, holder = DvcHolder(lot = "NOY1"))
+      }
 
-    scan(hepB)
+    val (hepBCodes, bcgCodes) =
+      cards.map { card ->
+        val pending = assertIs<ScanCheck.Pending>(service.check(noy, card)).pending
+        service.import(pending, REASON.takeIf { pending.nameDiffers })
+        val imported = gateway.immunizations.getValue(ScanTransactions.immunizationId(card))
+        repository.upsert(decode(imported))
+        codings(imported).map { it.first }
+      }
 
-    val imported = codings(gateway.immunizations.getValue(ScanTransactions.immunizationId(hepB)))
+    assertFalse(ScanTransactions.EPI_SYSTEM in hepBCodes)
+    assertTrue(ScanTransactions.EPI_SYSTEM in bcgCodes)
+    val dose = matching.unmatched("noy-id").single()
+    assertEquals("a3K3X000006MiiXUAS", dose.product)
+    val map = gateway.conceptMaps.getValue(MAP_ID)
+    val transactions = gateway.transactions.size
+
+    assertIs<MatchOutcome.Matched>(matching.confirm(dose, hepBChoice))
+
+    assertEquals(map, gateway.conceptMaps.getValue(MAP_ID))
     assertEquals(
-      setOf(
-        ScanTransactions.EPI_SYSTEM,
-        ScanTransactions.PRODUCT_SYSTEM,
-        ScanTransactions.CVX_SYSTEM,
-      ),
-      imported.map { it.first }.toSet(),
+      listOf("Immunization", "Provenance"),
+      gateway.transactions.drop(transactions).single().map { it.type },
     )
   }
 

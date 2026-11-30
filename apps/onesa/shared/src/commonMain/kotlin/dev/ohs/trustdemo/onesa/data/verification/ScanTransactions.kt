@@ -135,9 +135,9 @@ object ScanTransactions {
   }
 
   /**
-   * The verified Immunization with both codings (the Onesa schedule code from [epiCodes] when the
-   * national map has one, and the issuer's product), its Provenance, the audit, and a delete for
-   * each of [reported] that [card] replaces.
+   * The verified Immunization with both codings (the Onesa schedule code from [epiCodes], the
+   * national map's seeded entries, when they name the product, and the issuer's product), its
+   * Provenance, the audit, and a delete for each of [reported] that [card] replaces.
    */
   fun imported(
     request: ScanRequest,
