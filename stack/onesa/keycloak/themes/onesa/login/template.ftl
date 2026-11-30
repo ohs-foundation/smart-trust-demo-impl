@@ -112,6 +112,11 @@
 
             <#nested "form">
 
+            <#local actions><#nested "actions"></#local>
+            <#if actions?markup_string?trim?has_content>
+                <div class="onesa-form-actions">${actions}</div>
+            </#if>
+
             <#if auth?has_content && auth.showTryAnotherWayLink()>
                 <form id="kc-select-try-another-way-form" action="${url.loginAction}" method="post">
                     <input type="hidden" name="tryAnotherWay" value="on"/>
@@ -129,13 +134,6 @@
             </#if>
         </section>
     </main>
-
-    <#local actions><#nested "actions"></#local>
-    <#if actions?markup_string?trim?has_content>
-        <footer class="onesa-actions">
-            <div class="onesa-actions-in">${actions}</div>
-        </footer>
-    </#if>
 </body>
 </html>
 </#macro>

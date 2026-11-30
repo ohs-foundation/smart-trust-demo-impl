@@ -75,11 +75,5 @@ a { color: var(--brand); text-underline-offset: 2px }
 .onesa-btn:disabled, .onesa-btn.is-disabled { opacity: .6; cursor: progress }
 .onesa-card .onesa-btn { margin-top: 2px }
 
-.onesa-actions { position: sticky; bottom: 0; padding: 10px 12px; background: #fff; border-top: 1px solid var(--line) }
-.onesa-actions-in { display: flex; flex-direction: column; gap: 6px; max-width: 640px; margin: 0 auto }
+.onesa-form-actions { display: flex; flex-direction: column; gap: 6px }
 .onesa-caption { margin: 0; font: 11px/1.45 var(--mono); color: var(--s500); text-align: center }
-
-@media (min-width: 600px) {
-  .onesa-actions-in { align-items: flex-end }
-  .onesa-caption { align-self: stretch }
-}
