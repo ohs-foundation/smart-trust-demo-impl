@@ -17,13 +17,21 @@ package dev.ohs.trustdemo.control
 
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.HttpClientEngine
+import io.ktor.client.request.get
 import io.ktor.client.request.post
+import io.ktor.client.statement.bodyAsText
 import io.ktor.http.isSuccess
 import java.net.ConnectException
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.delay
+
+private val POLL = 5.seconds
+private const val MAX_POLLS = 60
 
 /**
  * The analytics pipeline behind the dashboard. Its incremental runs only add and update records, so
- * a reset starts a full run, which rebuilds the tables without the records the reset deleted.
+ * a reset starts a full run, which rebuilds the tables without the records the reset deleted. The
+ * controller refuses a run while another one, such as a scheduled incremental, is going.
  */
 class Pipeline(private val url: String, engine: HttpClientEngine) {
   private val client = HttpClient(engine)
@@ -32,6 +40,10 @@ class Pipeline(private val url: String, engine: HttpClientEngine) {
   suspend fun startFullRun(): String? {
     val response =
       try {
+        var polls = 0
+        while ("\"RUNNING\"" in client.get("$url/status").bodyAsText() && polls++ < MAX_POLLS) {
+          delay(POLL)
+        }
         client.post("$url/run?runMode=FULL")
       } catch (_: ConnectException) {
         return null
