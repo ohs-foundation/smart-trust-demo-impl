@@ -33,6 +33,9 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
+/** The characters Keycloak's `person-name-prohibited-characters` validator refuses in a name. */
+private const val PROHIBITED = "<>&\"$%!#?§;*~/\\|^=[]{}()"
+
 /** A just-enough Keycloak: the token endpoint, user search, creation, lookup and deletion. */
 class FakeKeycloak(existing: List<JsonObject> = emptyList()) {
   val users = existing.map(::withId).toMutableList()
@@ -54,6 +57,11 @@ class FakeKeycloak(existing: List<JsonObject> = emptyList()) {
           ?: respond("", HttpStatusCode.NotFound)
       request.method == HttpMethod.Post && path == "/admin/realms/onesa/users" -> {
         val user = withId(Json.parseToJsonElement((request.body as TextContent).text).jsonObject)
+        if (
+          listOf("firstName", "lastName").any { user.text(it).orEmpty().any(PROHIBITED::contains) }
+        ) {
+          return@MockEngine respond("", HttpStatusCode.BadRequest)
+        }
         users += user
         respond(
           "",

@@ -24,7 +24,7 @@ import kotlinx.serialization.json.JsonObject
 
 private const val CHW_GROUP = "/Trust demo CHW"
 private const val CLINICIAN_GROUP = "/Trust demo clinician"
-private const val LAST_NAME = "(TEST ONLY)"
+private const val LAST_NAME = "TEST ONLY"
 
 /**
  * Creates and links a codelab group's four Keycloak logins, each with the demo's shared [password].

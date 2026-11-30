@@ -121,7 +121,7 @@ class Families(
       username,
       name?.get("given")?.jsonArray?.firstOrNull()?.let { (it as JsonPrimitive).content }
         ?: username,
-      name?.text("family") ?: "(TEST ONLY)",
+      name?.text("family") ?: "TEST ONLY",
       FAMILY_GROUP,
       attributes,
       password,

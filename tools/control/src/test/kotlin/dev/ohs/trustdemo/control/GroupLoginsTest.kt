@@ -61,7 +61,7 @@ class GroupLoginsTest {
     keycloak.users.forEach { user ->
       val (given, fhirUser, realmGroup) = expected.getValue(user.text("username")!!)
       assertEquals(given, user.text("firstName"))
-      assertEquals("(TEST ONLY)", user.text("lastName"))
+      assertEquals("TEST ONLY", user.text("lastName"))
       assertEquals("${user.text("username")}@trust-demo.example", user.text("email"))
       assertEquals("true", user.text("enabled"))
       assertEquals("true", user.text("emailVerified"))
