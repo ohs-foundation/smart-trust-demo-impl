@@ -64,7 +64,6 @@ import dev.ohs.trustdemo.onesa.generated.resources.wallet_relation_father
 import dev.ohs.trustdemo.onesa.generated.resources.wallet_relation_head
 import dev.ohs.trustdemo.onesa.generated.resources.wallet_relation_mother
 import dev.ohs.trustdemo.onesa.generated.resources.wallet_view_only
-import dev.ohs.trustdemo.onesa.generated.resources.wallet_viewing
 import dev.ohs.trustdemo.onesa.generated.resources.wallet_vital_signs
 import dev.ohs.trustdemo.onesa.ui.CardTitle
 import dev.ohs.trustdemo.onesa.ui.NoteLine
@@ -122,9 +121,6 @@ fun WalletContent(
           label = member.given ?: member.name ?: stringResource(Res.string.wallet_not_synced),
           icon = if (member.relation == FamilyRecords.CHILD) OnesaIcons.Baby else OnesaIcons.User,
           detail = relationLine(member, today),
-          status =
-            if (viewing) Status(stringResource(Res.string.wallet_viewing), Tone.Info) else null,
-          selected = viewing,
           onClick = { onToggle(member.id) },
         )
         if (viewing) {
