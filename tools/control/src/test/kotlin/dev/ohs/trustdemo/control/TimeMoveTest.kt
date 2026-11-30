@@ -96,6 +96,37 @@ private fun placed(record: JsonObject, group: CodelabGroup?, ids: Set<String>): 
         copy + ("managingOrganization" to buildJsonObject { put("reference", scope.facility) })
       )
     type == "Group" -> copy
+    type == "Bundle" ->
+      JsonObject(
+        copy +
+          ("entry" to
+            JsonArray(
+              listOf(
+                buildJsonObject {
+                  put(
+                    "resource",
+                    buildJsonObject {
+                      put("resourceType", "Composition")
+                      put("status", "final")
+                      put("date", "2026-10-26T09:00:00Z")
+                      put("title", "Summary")
+                      put(
+                        "type",
+                        buildJsonObject {
+                          put(
+                            "coding",
+                            JsonArray(listOf(buildJsonObject { put("code", "60591-5") })),
+                          )
+                        },
+                      )
+                      put("author", JsonArray(listOf(buildJsonObject { put("display", "Anan") })))
+                      put("subject", somsak)
+                    },
+                  )
+                }
+              )
+            ))
+      )
     type == "Provenance" ->
       JsonObject(copy + ("target" to JsonArray(copy.getValue("target").jsonArray + somsak)))
     field in copy -> copy
@@ -308,6 +339,24 @@ class TimeMoveTest {
       List(4) { "Patient/Somsak-g1" },
       plan.yearDoses.map { it.fields().getValue("patient").jsonObject.text("reference") },
     )
+  }
+
+  @Test
+  fun aSummaryBundleMovesWithItsPatientsGroupOnly() = runTest {
+    val two = CodelabGroup(2)
+    val state = fixtureState("steps/before-YEAR.json")
+    val cast = listOf(null, CodelabGroup(1), two)
+    suspend fun bundles(moving: CodelabGroup?) =
+      world(state, cast = cast, moving = moving)
+        .move
+        .plan(false)
+        .changes
+        .map { it.reference }
+        .filter { it.startsWith("Bundle/") }
+
+    assertEquals(listOf("Bundle/Ips-g2"), bundles(two))
+    assertEquals(listOf("Bundle/Ips-g1"), bundles(CodelabGroup(1)))
+    assertEquals(listOf("Bundle/Ips"), bundles(null))
   }
 
   @Test

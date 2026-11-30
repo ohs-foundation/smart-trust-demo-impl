@@ -15,6 +15,10 @@
  */
 package dev.ohs.trustdemo.control
 
+import dev.ohs.fhir.model.r4.Resource
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+
 /** Tag and identifier system marking a record as belonging to a codelab group. */
 const val GROUP_SYSTEM = "http://ohs.dev/fhir/trust-demo/codelab-group"
 
@@ -67,10 +71,14 @@ data class CodelabGroup(val number: Int) {
 
 /** The records one run touches: the default demo, or a single group's copy of it. */
 data class Scope(val group: CodelabGroup?, val facility: String, val kesaroAccounts: List<String>) {
-  /** Search parameters narrowing [type] to this scope's Onesa facility; empty for shared types. */
+  /**
+   * Search parameters narrowing [type] to this scope's Onesa facility; empty for shared types. A
+   * Bundle has none: search it with [searchScoped].
+   */
   fun onesaParams(type: String): Map<String, String> {
     val param =
       when (type) {
+        "Bundle" -> throw IllegalArgumentException("Bundles are scoped by FhirServer.searchScoped")
         "Patient" -> "organization"
         "Group" -> "member:Patient.organization"
         "QuestionnaireResponse" -> "subject:Patient.organization"
@@ -85,5 +93,26 @@ data class Scope(val group: CodelabGroup?, val facility: String, val kesaroAccou
 
     fun of(group: CodelabGroup): Scope =
       Scope(group, group.id(DEFAULT_FACILITY), DEFAULT_KESARO_ACCOUNTS.map(group::id))
+  }
+}
+
+/**
+ * [type] records matching [params] within [scope]. A summary Bundle has no patient search on the
+ * server, so Bundles are kept by the patient their first entry's Composition is about.
+ */
+suspend fun FhirServer.searchScoped(
+  scope: Scope,
+  type: String,
+  params: Map<String, String> = emptyMap(),
+): List<Resource> {
+  if (type != "Bundle") return searchAll(type, params + scope.onesaParams(type))
+  val patients =
+    searchAll("Patient", scope.onesaParams("Patient")).map { "Patient/${it.id}" }.toSet()
+  return searchAll(type, params).filter { bundle ->
+    val first = bundle.fields()["entry"]?.jsonArray?.firstOrNull()?.jsonObject?.get("resource")
+    first?.jsonObject?.let {
+      it.text("resourceType") == "Composition" &&
+        it["subject"]?.jsonObject?.text("reference") in patients
+    } == true
   }
 }

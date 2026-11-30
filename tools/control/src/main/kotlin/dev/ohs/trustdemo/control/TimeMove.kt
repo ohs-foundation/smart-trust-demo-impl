@@ -127,10 +127,7 @@ class TimeMove(
       throw MoveRefused("J3 is not complete: the story is at ${step.code} · ${step.title}")
     }
     val shares =
-      onesa.searchAll(
-        "Consent",
-        mapOf("_profile" to EXPLICIT_CONSENT, "_count" to PAGE) + scope.onesaParams("Consent"),
-      )
+      onesa.searchScoped(scope, "Consent", mapOf("_profile" to EXPLICIT_CONSENT, "_count" to PAGE))
     if (shares.isNotEmpty()) {
       throw MoveRefused(
         "${shares.size} shared consents exist; shares belong after the move: " +
@@ -185,8 +182,8 @@ class TimeMove(
         .minusMinutes(1)
         .truncatedTo(ChronoUnit.SECONDS)
         .format(DateTimeFormatter.ISO_OFFSET_DATE_TIME)
-    val active = mapOf("status" to "active", "_count" to PAGE) + scope.onesaParams("Consent")
-    return onesa.searchAll("Consent", active).map { consent ->
+    val active = mapOf("status" to "active", "_count" to PAGE)
+    return onesa.searchScoped(scope, "Consent", active).map { consent ->
       val record = consent.fields()
       val provision = record["provision"]?.jsonObject ?: JsonObject(emptyMap())
       val period = provision["period"]?.jsonObject ?: JsonObject(emptyMap())
@@ -214,8 +211,7 @@ class TimeMove(
 
   private suspend fun records(server: Server, type: String): List<JsonObject> =
     when (server) {
-      Server.HAPI ->
-        onesa.searchAll(type, mapOf("_count" to PAGE) + scope.onesaParams(type)).map { it.fields() }
+      Server.HAPI -> onesa.searchScoped(scope, type, mapOf("_count" to PAGE)).map { it.fields() }
       Server.MEDPLUM ->
         kesaro
           .accounts(scope.group)
@@ -242,10 +238,10 @@ class TimeMove(
   private suspend fun yearDoses(days: Long): List<Immunization> {
     val somsak =
       onesa
-        .search(
+        .searchScoped(
+          scope,
           "Patient",
-          mapOf("family" to "Sengmany", "given" to Newborn.somsak(scope.group).given) +
-            scope.onesaParams("Patient"),
+          mapOf("family" to "Sengmany", "given" to Newborn.somsak(scope.group).given),
         )
         .firstOrNull() ?: throw MoveRefused("Somsak is not on Onesa")
     val patient = buildJsonObject { put("reference", "Patient/${somsak.id}") }
@@ -276,12 +272,9 @@ class TimeMove(
         ?: return emptyList()
     val given = doses.flatMap { it.codes() }.toSet()
     val reminders =
-      onesa
-        .searchAll(
-          "Task",
-          mapOf("status" to "requested", "_count" to PAGE) + scope.onesaParams("Task"),
-        )
-        .map { it.fields() }
+      onesa.searchScoped(scope, "Task", mapOf("status" to "requested", "_count" to PAGE)).map {
+        it.fields()
+      }
     return onesa
       .searchAll(
         "ImmunizationRecommendation",

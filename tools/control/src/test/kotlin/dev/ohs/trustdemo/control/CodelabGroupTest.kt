@@ -17,6 +17,7 @@ package dev.ohs.trustdemo.control
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 class CodelabGroupTest {
@@ -41,6 +42,7 @@ class CodelabGroupTest {
     )
     assertEquals(setOf("organization"), grouped.onesaParams("Patient").keys)
     assertTrue(grouped.onesaParams("ConceptMap").isEmpty())
+    assertFailsWith<IllegalArgumentException> { grouped.onesaParams("Bundle") }
     assertEquals(
       mapOf("member:Patient.organization" to "Organization/TrustDemoLomaruDhc"),
       Scope.default().onesaParams("Group"),

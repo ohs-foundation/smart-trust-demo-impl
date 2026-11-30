@@ -68,6 +68,9 @@ class FakeStoryHapi(records: List<JsonObject> = emptyList()) {
   val server = FhirServer("http://hapi.test/fhir", { null }, engine)
 
   private fun search(type: String, params: Set<Map.Entry<String, List<String>>>): String {
+    require(type != "Bundle" || params.none { "patient" in it.key || "organization" in it.key }) {
+      "400: Bundle has no patient search"
+    }
     val filters = params.filterNot { it.key == "_count" }
     val matches =
       stored
