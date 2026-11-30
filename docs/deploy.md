@@ -297,6 +297,7 @@ For a new household, `trust-demo family add --patient <id> --username <name> --s
 | Symptom | Cause | Fix |
 | --- | --- | --- |
 | Names resolve to addresses other than `server_ip` | the DNS records are proxied (e.g. Cloudflare's orange cloud) | set them to DNS only |
+| The sign-in page keeps its old look after a theme change | Keycloak caches templates and gzipped theme files until it restarts | `docker restart ohs-keycloak` on the server; its `data/tmp` is a tmpfs, so the restart drops them |
 | `./dev.sh nginx` warns "No certificate for <host>" | certbot failed for that name | `sudo tail -50 /var/log/letsencrypt/letsencrypt.log` on the server; check port 80 reaches it |
 | An image is missing from the registry after `./dev.sh push` | the push stopped partway | `docker push <REGISTRY>/<image>:<tag>` again |
 | A laptop build cannot resolve `registry-1.docker.io` after a network change | the buildx builder kept the old DNS | `docker restart buildx_buildkit_<builder>` (`docker buildx ls`) |

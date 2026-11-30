@@ -33,6 +33,10 @@ services:
     volumes:
       - ../stack/onesa/keycloak/onesa-realm.json:/opt/keycloak/data/import/onesa-realm.json:ro
       - ../stack/onesa/keycloak/themes/onesa:/opt/keycloak/themes/onesa:ro
+    # Keycloak keeps gzipped theme files here under a path a theme change does not alter;
+    # tmpfs drops them on every restart.
+    tmpfs:
+      - /opt/keycloak/data/tmp
     environment:
       - KC_BOOTSTRAP_ADMIN_USERNAME=${KEYCLOAK_ADMIN_USERNAME:-admin}
       - KC_BOOTSTRAP_ADMIN_PASSWORD=${KEYCLOAK_ADMIN_PASSWORD}

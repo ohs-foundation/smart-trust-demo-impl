@@ -11,12 +11,14 @@
     <meta name="robots" content="noindex, nofollow">
     <title>${msg("loginTitle",(realm.displayName!''))}</title>
     <link rel="icon" href="${url.resourcesPath}/img/favicon.svg" type="image/svg+xml">
+    <#-- Keycloak serves theme files at a path that outlives a theme change, cached for 30 days. -->
+    <#assign fresh = .now?long?c>
     <#list properties.styles?split(' ') as style>
-        <link href="${url.resourcesPath}/${style}" rel="stylesheet">
+        <link href="${url.resourcesPath}/${style}?v=${fresh}" rel="stylesheet">
     </#list>
     <#if properties.scripts?has_content>
         <#list properties.scripts?split(' ') as script>
-            <script src="${url.resourcesPath}/${script}" type="text/javascript"></script>
+            <script src="${url.resourcesPath}/${script}?v=${fresh}" type="text/javascript"></script>
         </#list>
     </#if>
     <script type="importmap">
