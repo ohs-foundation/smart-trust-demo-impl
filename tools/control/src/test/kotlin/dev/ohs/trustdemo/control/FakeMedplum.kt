@@ -134,6 +134,11 @@ class FakeMedplum {
     when (name) {
       "_id" -> this["id"]?.jsonPrimitive?.contentOrNull in value.split(',')
       "_project" -> project() == value
+      "_profile" -> metaList("profile").any { it.jsonPrimitive.contentOrNull == value }
+      "_compartment" ->
+        (metaList("accounts") + metaList("compartment")).any {
+          it.jsonObject["reference"]?.jsonPrimitive?.contentOrNull == value
+        }
       "identifier" -> identifiers().any { it == value || it.substringAfter('|') == value }
       else -> {
         val field = this[name]
@@ -144,6 +149,9 @@ class FakeMedplum {
 
   private fun JsonObject.project() =
     this["meta"]?.jsonObject?.get("project")?.jsonPrimitive?.contentOrNull
+
+  private fun JsonObject.metaList(name: String) =
+    this["meta"]?.jsonObject?.get(name)?.jsonArray.orEmpty()
 
   private fun JsonObject.withoutProject(): JsonObject {
     val meta = this["meta"]?.jsonObject ?: return this

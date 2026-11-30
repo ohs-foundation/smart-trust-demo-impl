@@ -46,17 +46,19 @@ fun status(state: StoryState): String = buildString {
     )
   }
   appendLine()
-  if (state.newborn.isSomsak) {
+  if (state.newborn.followedByName) {
     appendLine(dateShift(state))
     appendLine()
   }
+  val group = state.scope.group
   appendLine("Logins (passwords in stack/.env)")
-  appendLine("  Keycloak: ${KEYCLOAK_LOGINS.joinToString(", ")}")
-  appendLine("  Medplum:  $MEDPLUM_LOGIN")
+  appendLine("  Keycloak: ${(group?.logins?.values ?: KEYCLOAK_LOGINS).joinToString(", ")}")
+  appendLine("  Medplum:  ${group?.ananEmail ?: MEDPLUM_LOGIN}")
 }
 
 private fun Newborn.named(text: String) =
-  if (isSomsak) text else text.replace("Somsak's", "the newborn's").replace("Somsak", "the newborn")
+  if (followedByName) text
+  else text.replace("Somsak's", "the newborn's").replace("Somsak", "the newborn")
 
 /** The current step with who, app, device, screens, the next action and the test QR it needs. */
 fun currentStep(state: StoryState): String = buildString {
@@ -69,8 +71,9 @@ fun currentStep(state: StoryState): String = buildString {
     appendLine("  device:  ${current.device}")
     appendLine("  screens: ${current.screens}")
     appendLine("  next:    ${state.newborn.named(current.next)}")
+    val group = state.scope.group?.let { " --group ${it.number}" }.orEmpty()
     append(
-      "  test QR: ${current.qr?.takeIf { state.newborn.isSomsak }?.let { "$it (trust-demo qr <card>)" } ?: "none"}"
+      "  test QR: ${current.qr?.takeIf { state.newborn.followedByName }?.let { "$it (trust-demo qr <card>$group)" } ?: "none"}"
     )
   }
 }

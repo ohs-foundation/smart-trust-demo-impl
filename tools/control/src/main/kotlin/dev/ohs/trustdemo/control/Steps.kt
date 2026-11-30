@@ -161,8 +161,9 @@ private const val NOT_REGISTERED = "not-registered-on-onesa"
 private const val DESIGN = "http://smart.who.int/trust-demo/StructureDefinition"
 private const val REGISTRATION =
   "http://ohs.dev/fhir/trust-demo/Questionnaire/TrustDemoHouseholdRegistration"
-private const val PRODUCT_MAP =
-  "http://smart.who.int/trust-demo/ConceptMap/TrustDemoProductToOnesaEpi"
+private const val EPI_SYSTEM =
+  "http://smart.who.int/trust-demo/CodeSystem/TrustDemoOnesaEpiSchedule"
+private const val UNRESOLVED_CLINIC = "Organization/unresolved"
 private const val REFERRAL_CODE = "http://snomed.info/sct|3457005"
 private const val HEPB_PRODUCT = "a3K3X000006MiiXUAS"
 private const val BCG_PRODUCT = "a3K3X000006MiisUAC"
@@ -171,22 +172,32 @@ private val ONESA_DOSES =
 
 /**
  * The child whose story is followed. [onesaIds] are the child's Patient ids on Onesa, found through
- * the cards' fingerprints once the CHW registers them; null follows the IG's Somsak by name.
+ * the cards' fingerprints once the CHW registers them; null follows the IG's Somsak, or a codelab
+ * group's, by his [given] name.
  */
-data class Newborn(val hospitalNumber: String, val onesaIds: List<String>? = null) {
-  val isSomsak: Boolean = onesaIds == null
+data class Newborn(
+  val hospitalNumber: String,
+  val onesaIds: List<String>? = null,
+  val given: String = "Somsak",
+) {
+  /** Whether the child is a Somsak, found by name, his reset day read from his cards. */
+  val followedByName: Boolean = onesaIds == null
 
-  val who: String = if (isSomsak) "Somsak" else "The newborn"
+  val who: String = if (followedByName) given else "The newborn"
 
   val identifier: String = "$HOSPITAL_NUMBER_SYSTEM|$hospitalNumber"
 
   val anchor: Query = Query("DocumentReference", mapOf("identifier" to identifier))
 
+  internal val onesaRecord: String = "$who's record on Onesa"
+
+  internal val kesaroRecord: String = "$who's patient record"
+
   internal val onesaOwn: Map<String, String> =
-    onesaIds?.let { mapOf("patient" to it.ids()) } ?: mapOf("patient.given" to "Somsak")
+    onesaIds?.let { mapOf("patient" to it.ids()) } ?: mapOf("patient.given" to given)
 
   internal val onesaPatient: Map<String, String> =
-    onesaIds?.let { mapOf("_id" to it.ids()) } ?: mapOf("family" to "Sengmany", "given" to "Somsak")
+    onesaIds?.let { mapOf("_id" to it.ids()) } ?: mapOf("family" to "Sengmany", "given" to given)
 
   /** What narrows a search of records that are not filed under a patient, to this child's. */
   internal fun narrowed(param: String, forEach: (String) -> String = { it }): Map<String, String> =
@@ -197,6 +208,10 @@ data class Newborn(val hospitalNumber: String, val onesaIds: List<String>? = nul
 
   companion object {
     val SOMSAK = Newborn(SOMSAK_HOSPITAL_NUMBER)
+
+    /** The IG's Somsak, or [group]'s copy of him. */
+    fun somsak(group: CodelabGroup?): Newborn =
+      if (group == null) SOMSAK else Newborn(group.hospitalNumber, given = group.named("Somsak"))
   }
 }
 
@@ -236,6 +251,11 @@ private fun JsonElement?.codes(): Set<String> =
     .mapNotNull { it.jsonObject.text("code") }
     .toSet()
 
+private fun JsonObject.codedIn(name: String, system: String): Boolean =
+  this[name]?.jsonObject?.get("coding")?.jsonArray.orEmpty().any {
+    it.jsonObject.text("system") == system
+  }
+
 private fun JsonObject.codeIn(name: String): Set<String> =
   when (val element = this[name]) {
     is JsonArray -> element.flatMap { it.codes() }.toSet()
@@ -266,19 +286,27 @@ private fun someWithStatus(vararg expected: String): (List<Resource>, Dates) -> 
 private fun anyFound(): (List<Resource>, Dates) -> Boolean = { found, _ -> found.isNotEmpty() }
 
 /** What each step needs written for the IG's Somsak, in story order. */
-val expectations: Map<Step, List<Expectation>> = expectationsFor(Newborn.SOMSAK)
+val expectations: Map<Step, List<Expectation>> = expectationsFor(Newborn.SOMSAK, Scope.default())
 
-/** What each step needs written for [newborn], in story order. */
-fun expectationsFor(newborn: Newborn): Map<Step, List<Expectation>> {
+/**
+ * What each step needs written for [newborn] within [scope], in story order: Onesa's searches keep
+ * to the scope's facility, and the J4.1 receipt is searched under [clinic], the scope's clinic on
+ * Medplum as `Organization/<id>`; left out, the receipt search finds nothing.
+ */
+fun expectationsFor(
+  newborn: Newborn,
+  scope: Scope,
+  clinic: String = UNRESOLVED_CLINIC,
+): Map<Step, List<Expectation>> {
   val onesaOwn = newborn.onesaOwn
-  val sOnOnesa = "${newborn.who}'s record on Onesa"
-  val sOnKesaro = "${newborn.who}'s patient record"
   val hospitalNumber = newborn.identifier
+  fun hapi(type: String, params: Map<String, String>) =
+    Query(type, params + scope.onesaParams(type))
   return mapOf(
     Step.J1 to
       listOf(
         Expectation(
-          sOnKesaro,
+          newborn.kesaroRecord,
           Server.MEDPLUM,
           Query("Patient", mapOf("identifier" to hospitalNumber)),
           anyFound(),
@@ -298,7 +326,7 @@ fun expectationsFor(newborn: Newborn): Map<Step, List<Expectation>> {
         Expectation(
           "Registration questionnaire response",
           Server.HAPI,
-          Query(
+          hapi(
             "QuestionnaireResponse",
             mapOf("questionnaire" to REGISTRATION) + newborn.narrowed("subject") { "Patient/$it" },
           ),
@@ -306,11 +334,11 @@ fun expectationsFor(newborn: Newborn): Map<Step, List<Expectation>> {
           statusMiss("completed", "amended"),
         ),
         Expectation(
-          sOnOnesa,
+          newborn.onesaRecord,
           Server.HAPI,
-          Query("Patient", newborn.onesaPatient),
+          hapi("Patient", newborn.onesaPatient),
           { found, dates ->
-            if (newborn.isSomsak)
+            if (newborn.followedByName)
               found.fields().any { it.text("birthDate")?.let(LocalDate::parse) == dates.birthDate }
             else found.isNotEmpty()
           },
@@ -319,14 +347,14 @@ fun expectationsFor(newborn: Newborn): Map<Step, List<Expectation>> {
               .fields()
               .firstOrNull()
               ?.text("birthDate")
-              ?.takeIf { newborn.isSomsak }
+              ?.takeIf { newborn.followedByName }
               ?.let { "birth date $it, expected ${dates.birthDate}" }
           },
         ),
         Expectation(
           "Mother and father as related persons",
           Server.HAPI,
-          Query("RelatedPerson", onesaOwn),
+          hapi("RelatedPerson", onesaOwn),
           { found, _ ->
             val kinds = found.fields().flatMap { it.codeIn("relationship") }
             "MTH" in kinds && "FTH" in kinds
@@ -335,7 +363,7 @@ fun expectationsFor(newborn: Newborn): Map<Step, List<Expectation>> {
         Expectation(
           "Reported doses",
           Server.HAPI,
-          Query("Immunization", onesaOwn),
+          hapi("Immunization", onesaOwn),
           { found, _ ->
             val doses = found.fields()
             doses.reported().coverBirthDoses() || doses.verified().coverBirthDoses()
@@ -344,7 +372,7 @@ fun expectationsFor(newborn: Newborn): Map<Step, List<Expectation>> {
         Expectation(
           "Referral to the health centre",
           Server.HAPI,
-          Query("ServiceRequest", onesaOwn + ("code" to REFERRAL_CODE)),
+          hapi("ServiceRequest", onesaOwn + ("code" to REFERRAL_CODE)),
           someWithStatus("active", "completed"),
           statusMiss("active", "completed"),
         ),
@@ -354,7 +382,7 @@ fun expectationsFor(newborn: Newborn): Map<Step, List<Expectation>> {
         Expectation(
           "Verified doses",
           Server.HAPI,
-          Query("Immunization", onesaOwn),
+          hapi("Immunization", onesaOwn),
           { found, _ -> found.fields().verified().coverBirthDoses() },
           { found, _ ->
             found
@@ -367,7 +395,7 @@ fun expectationsFor(newborn: Newborn): Map<Step, List<Expectation>> {
         Expectation(
           "Verification provenance",
           Server.HAPI,
-          Query(
+          hapi(
             "Provenance",
             mapOf("_profile" to "$DESIGN/TrustDemoOnesaDvcVerification") +
               newborn.narrowed("patient"),
@@ -377,7 +405,7 @@ fun expectationsFor(newborn: Newborn): Map<Step, List<Expectation>> {
         Expectation(
           "Reported doses replaced",
           Server.HAPI,
-          Query("Immunization", onesaOwn),
+          hapi("Immunization", onesaOwn),
           { found, _ ->
             val doses = found.fields()
             doses.verified().isNotEmpty() && doses.reported().isEmpty()
@@ -394,35 +422,25 @@ fun expectationsFor(newborn: Newborn): Map<Step, List<Expectation>> {
     Step.J3B to
       listOf(
         Expectation(
-          "Adjudication provenance",
+          "Hep B dose carries its schedule code",
           Server.HAPI,
-          Query("Provenance", mapOf("target" to "ConceptMap/TrustDemoProductToOnesaEpi")),
-          anyFound(),
-        ),
-        Expectation(
-          "Hep B entry in the concept map",
-          Server.HAPI,
-          Query("ConceptMap", mapOf("url" to PRODUCT_MAP)),
+          hapi("Immunization", onesaOwn),
           { found, _ ->
-            found.fields().any { map ->
-              map["group"]?.jsonArray.orEmpty().any { group ->
-                group.jsonObject["element"]?.jsonArray.orEmpty().any {
-                  it.jsonObject.text("code") == HEPB_PRODUCT
-                }
-              }
+            found.fields().any {
+              HEPB_PRODUCT in it.codeIn("vaccineCode") && it.codedIn("vaccineCode", EPI_SYSTEM)
             }
           },
         ),
         Expectation(
           "Immunization recommendation",
           Server.HAPI,
-          Query("ImmunizationRecommendation", onesaOwn),
+          hapi("ImmunizationRecommendation", onesaOwn),
           anyFound(),
         ),
         Expectation(
           "Reminder task",
           Server.HAPI,
-          Query("Task", onesaOwn),
+          hapi("Task", onesaOwn),
           { found, _ ->
             found.fields().any {
               it["focus"]
@@ -435,7 +453,7 @@ fun expectationsFor(newborn: Newborn): Map<Step, List<Expectation>> {
         Expectation(
           "Referral completed",
           Server.HAPI,
-          Query("ServiceRequest", onesaOwn + ("code" to REFERRAL_CODE)),
+          hapi("ServiceRequest", onesaOwn + ("code" to REFERRAL_CODE)),
           someWithStatus("completed"),
           statusMiss("completed"),
         ),
@@ -445,7 +463,7 @@ fun expectationsFor(newborn: Newborn): Map<Step, List<Expectation>> {
         Expectation(
           "Four doses given in Onesa",
           Server.HAPI,
-          Query("Immunization", onesaOwn),
+          hapi("Immunization", onesaOwn),
           { found, _ ->
             val coded = found.fields().verified().flatMap { it.codeIn("vaccineCode") }
             ONESA_DOSES.all { it in coded }
@@ -457,7 +475,7 @@ fun expectationsFor(newborn: Newborn): Map<Step, List<Expectation>> {
         Expectation(
           "Active consent",
           Server.HAPI,
-          Query(
+          hapi(
             "Consent",
             onesaOwn +
               ("_profile" to
@@ -469,7 +487,7 @@ fun expectationsFor(newborn: Newborn): Map<Step, List<Expectation>> {
         Expectation(
           "Manifest list",
           Server.HAPI,
-          Query("List", onesaOwn + ("status" to "current")),
+          hapi("List", onesaOwn + ("status" to "current")),
           anyFound(),
         ),
       ),
@@ -478,7 +496,7 @@ fun expectationsFor(newborn: Newborn): Map<Step, List<Expectation>> {
         Expectation(
           "Access audit event, released",
           Server.HAPI,
-          Query(
+          hapi(
             "AuditEvent",
             mapOf("_profile" to "$DESIGN/TrustDemoOnesaVhlAccess", "outcome" to "0") +
               newborn.narrowed("patient"),
@@ -488,7 +506,10 @@ fun expectationsFor(newborn: Newborn): Map<Step, List<Expectation>> {
         Expectation(
           "Receipt provenance",
           Server.MEDPLUM,
-          Query("Provenance", mapOf("_profile" to "$DESIGN/TrustDemoTaifafekiVhlReceipt")),
+          Query(
+            "Provenance",
+            mapOf("_profile" to "$DESIGN/TrustDemoTaifafekiVhlReceipt", "_compartment" to clinic),
+          ),
           anyFound(),
         ),
       ),
@@ -501,14 +522,15 @@ data class StoryState(
   val resetDay: LocalDate,
   val found: Map<String, List<Resource>>,
   val newborn: Newborn = Newborn.SOMSAK,
+  val scope: Scope = Scope.default(),
 ) {
-  val expectations: Map<Step, List<Expectation>> = expectationsFor(newborn)
+  val expectations: Map<Step, List<Expectation>> = expectationsFor(newborn, scope)
 
   /** Whether the J3 to J4.0 move is made on Onesa, read from Somsak's birth date there. */
-  val movedOnOnesa: Boolean = newborn.isSomsak && bornAfterMove("Somsak's record on Onesa")
+  val movedOnOnesa: Boolean = newborn.followedByName && bornAfterMove(newborn.onesaRecord)
 
   /** Whether the move is made on Kesaro, read from Somsak's birth date there. */
-  val movedOnKesaro: Boolean = newborn.isSomsak && bornAfterMove("Somsak's patient record")
+  val movedOnKesaro: Boolean = newborn.followedByName && bornAfterMove(newborn.kesaroRecord)
 
   val dates = Dates(resetDay, movedOnOnesa)
 
@@ -537,28 +559,33 @@ fun interface StoryStates {
 
 /**
  * Works out the story's step from the records on both servers, one parallel round of searches per
- * call, with nothing stored between calls.
+ * call, with nothing stored between calls. Only [scope]'s records count: the default demo's, or one
+ * codelab group's.
  */
 class StepEngine(
   private val onesa: FhirServer,
   private val kesaro: MedplumAdmin,
   private val clock: Clock = Clock.systemDefaultZone(),
   private val hospitalNumber: String = Newborn.SOMSAK.hospitalNumber,
+  private val scope: Scope = Scope.default(),
 ) : StoryStates {
   /**
-   * The reset day is the IG's J3 moved by the shift in Somsak's earliest issued card's vaccination
-   * date; before J1 issues cards it is today. Any other newborn is found on Onesa through the
-   * fingerprints of the cards issued for their hospital number.
+   * The reset day is the IG's J3 moved by the shift in the scope's Somsak's earliest issued card's
+   * vaccination date; before J1 issues cards it is today. Any other newborn is found on Onesa
+   * through the fingerprints of the cards issued for their hospital number.
    */
   override suspend fun state(): StoryState = coroutineScope {
     val today = LocalDate.now(clock)
+    val accounts = async { kesaro.accounts(scope.group) }
     val anchor = Newborn(hospitalNumber).anchor
     val cards = kesaro.searchResources(anchor.type, anchor.params)
+    val somsak = Newborn.somsak(scope.group)
     val newborn =
-      if (hospitalNumber == Newborn.SOMSAK.hospitalNumber) Newborn.SOMSAK
+      if (hospitalNumber == somsak.hospitalNumber) somsak
       else Newborn(hospitalNumber, onesaIds(cards))
+    val (_, clinic) = accounts.await()
     val searches =
-      expectationsFor(newborn)
+      expectationsFor(newborn, scope, clinic)
         .values
         .flatten()
         .groupBy { it.server to it.query }
@@ -566,8 +593,8 @@ class StepEngine(
           async { group.map { it.label } to search(where.first, where.second) }
         }
     val found = searches.awaitAll().flatMap { (labels, records) -> labels.map { it to records } }
-    val resetDay = if (newborn.isSomsak) resetDayFrom(cards) else null
-    StoryState(today, resetDay ?: today, found.toMap(), newborn)
+    val resetDay = if (newborn.followedByName) resetDayFrom(cards) else null
+    StoryState(today, resetDay ?: today, found.toMap(), newborn, scope)
   }
 
   private suspend fun onesaIds(cards: List<Resource>): List<String> {
@@ -575,7 +602,10 @@ class StepEngine(
     if (fingerprints.isEmpty()) return emptyList()
     val identifier = fingerprints.joinToString(",") { "$FINGERPRINT_SYSTEM|$it" }
     return onesa
-      .search("Immunization", mapOf("identifier" to identifier, "_count" to PAGE))
+      .search(
+        "Immunization",
+        mapOf("identifier" to identifier, "_count" to PAGE) + scope.onesaParams("Immunization"),
+      )
       .mapNotNull { it.fields()["patient"]?.jsonObject?.text("reference") }
       .map { it.removePrefix("Patient/") }
       .distinct()

@@ -31,7 +31,11 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 
-/** A just-enough HAPI: records by type and id, with search, update and transaction create. */
+/**
+ * A just-enough HAPI: records by type and id, with search, update and transaction create. Like
+ * HAPI, search follows chained references and matches names by prefix; it refuses a parameter it
+ * cannot evaluate rather than ignore it.
+ */
 class FakeStoryHapi(records: List<JsonObject> = emptyList()) {
   val stored = records.associateBy { "${it.text("resourceType")}/${it.text("id")}" }.toMutableMap()
 
@@ -80,36 +84,89 @@ class FakeStoryHapi(records: List<JsonObject> = emptyList()) {
       .toString()
   }
 
-  private fun JsonObject.matches(name: String, value: String): Boolean =
-    when (name) {
+  private fun JsonObject.matches(name: String, value: String): Boolean {
+    val values = value.split(',')
+    if ('.' in name) {
+      val (link, rest) = name.split('.', limit = 2)
+      return linked(link).any { it.matches(rest, value) }
+    }
+    return when (name) {
       "_id" -> text("id") == value
       "_profile" ->
         this["meta"]?.jsonObject?.get("profile")?.jsonArray.orEmpty().any {
           it is JsonPrimitive && it.content == value
         }
-      "identifier" -> identifiers().any { it in value.split(',') }
-      "patient" -> references("patient").any { it in value.split(',') }
-      "managing-entity" -> text("managingEntity", "reference") in value.split(',')
-      "member" ->
-        this["member"]?.jsonArray.orEmpty().any {
-          it.jsonObject["entity"]?.jsonObject?.text("reference") == value
-        }
-      "family" -> names().any { it.text("family") == value }
+      "identifier" -> identifiers().any { it in values }
+      "patient" -> patients().any { it.removePrefix("Patient/") in values }
+      "subject" -> references("subject").any { it in values }
+      "organization" -> text("managingOrganization", "reference") in values
+      "managing-entity" -> text("managingEntity", "reference") in values
+      "member" -> value in members()
+      "family" -> names().any { it.text("family")?.startsWith(value, ignoreCase = true) == true }
       "given" ->
         names().any { name ->
-          name["given"]?.jsonArray.orEmpty().any { it is JsonPrimitive && it.content == value }
+          name["given"]?.jsonArray.orEmpty().any {
+            it is JsonPrimitive && it.content.startsWith(value, ignoreCase = true)
+          }
         }
-      else -> text(name) == value
+      "code" ->
+        this["code"]?.jsonObject?.get("coding")?.jsonArray.orEmpty().any {
+          val coding = it.jsonObject
+          value == "${coding.text("system")}|${coding.text("code")}" || value == coding.text("code")
+        }
+      "questionnaire",
+      "status",
+      "outcome" -> text(name) == value
+      else -> error("FakeStoryHapi cannot search by $name")
     }
+  }
+
+  /**
+   * The records a chained search follows: `patient`, or a reference narrowed as `subject:Patient`.
+   */
+  private fun JsonObject.linked(link: String): List<JsonObject> {
+    val type = link.substringAfter(':', "")
+    val targets =
+      when (val field = link.substringBefore(':')) {
+        "patient" -> patients()
+        "member" -> members()
+        else -> references(field)
+      }
+    return targets.filter { type.isEmpty() || it.startsWith("$type/") }.mapNotNull { stored[it] }
+  }
 
   private fun JsonObject.text(field: String, name: String) = this[field]?.jsonObject?.text(name)
 
-  private fun JsonObject.references(field: String) =
-    listOfNotNull(this[field]?.jsonObject?.text("reference")?.removePrefix("Patient/"))
+  private fun JsonObject.patients() =
+    references(PATIENT_FIELDS[text("resourceType")] ?: "patient").filter {
+      it.startsWith("Patient/")
+    }
+
+  private fun JsonObject.references(field: String): List<String> =
+    when (val element = this[field]) {
+      is JsonArray -> element.mapNotNull { (it as? JsonObject)?.text("reference") }
+      is JsonObject -> listOfNotNull(element.text("reference"))
+      else -> emptyList()
+    }
+
+  private fun JsonObject.members() =
+    this["member"]?.jsonArray.orEmpty().mapNotNull {
+      it.jsonObject["entity"]?.jsonObject?.text("reference")
+    }
 
   private fun JsonObject.names() = this["name"]?.jsonArray.orEmpty().map { it.jsonObject }
 
   private companion object {
     val fhirJson = headersOf(HttpHeaders.ContentType, "application/fhir+json")
+
+    /** The field R4's `patient` search parameter reads, for the types where it is not `patient`. */
+    val PATIENT_FIELDS =
+      mapOf(
+        "QuestionnaireResponse" to "subject",
+        "ServiceRequest" to "subject",
+        "List" to "subject",
+        "Task" to "for",
+        "Provenance" to "target",
+      )
   }
 }

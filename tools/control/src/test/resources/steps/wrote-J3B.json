@@ -1,40 +1,26 @@
 {
-  "Adjudication provenance": [
+  "Hep B dose carries its schedule code": [
     {
-      "resourceType": "Provenance",
-      "id": "Adjudication",
-      "recorded": "2026-11-14T10:21:00Z",
-      "agent": [
-        {
-          "who": {
-            "reference": "Practitioner/Chanthason"
+      "resourceType": "Immunization",
+      "id": "J3HepB",
+      "status": "completed",
+      "vaccineCode": {
+        "coding": [
+          {
+            "system": "http://smart.who.int/trust-demo/CodeSystem/TrustDemoOnesaEpiSchedule",
+            "code": "XXU-EPI-HEPB-BD"
+          },
+          {
+            "system": "http://smart.who.int/pcmt-vaxprequal/CodeSystem/PreQualProductIds",
+            "code": "a3K3X000006MiiXUAS"
           }
-        }
-      ],
-      "target": [
-        {
-          "reference": "Immunization/J3HepB"
-        }
-      ]
-    }
-  ],
-  "Hep B entry in the concept map": [
-    {
-      "resourceType": "ConceptMap",
-      "id": "TrustDemoProductToOnesaEpi",
-      "status": "draft",
-      "group": [
-        {
-          "element": [
-            {
-              "code": "a3K3X000006MiisUAC"
-            },
-            {
-              "code": "a3K3X000006MiiXUAS"
-            }
-          ]
-        }
-      ]
+        ]
+      },
+      "primarySource": true,
+      "patient": {
+        "reference": "Patient/Somsak"
+      },
+      "occurrenceDateTime": "2026-10-17"
     }
   ],
   "Referral completed": [

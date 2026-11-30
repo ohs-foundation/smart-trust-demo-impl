@@ -108,11 +108,21 @@ abstract class StackCommand(name: String) : CliktCommand(name = name) {
 
 abstract class NewbornCommand(name: String) : StackCommand(name) {
   private val newborn by
-    option("--newborn", help = "The newborn's hospital number; default: Somsak, the IG's child")
-      .default(Newborn.SOMSAK.hospitalNumber)
+    option(
+      "--newborn",
+      help = "The newborn's hospital number; default: Somsak, the IG's child or the group's",
+    )
+  private val group by option("--group", help = "Follow codelab group N's story").int()
 
-  protected fun engine(onesa: FhirServer, kesaro: MedplumAdmin) =
-    StepEngine(onesa, kesaro, hospitalNumber = newborn)
+  protected fun engine(onesa: FhirServer, kesaro: MedplumAdmin): StepEngine {
+    val codelab = group?.let(::CodelabGroup)
+    return StepEngine(
+      onesa,
+      kesaro,
+      hospitalNumber = newborn ?: Newborn.somsak(codelab).hospitalNumber,
+      scope = codelab?.let(Scope::of) ?: Scope.default(),
+    )
+  }
 }
 
 class ResetCommand : StackCommand("reset") {

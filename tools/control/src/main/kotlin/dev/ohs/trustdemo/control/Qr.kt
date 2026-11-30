@@ -23,6 +23,7 @@ import com.github.ajalt.clikt.parameters.options.default
 import com.github.ajalt.clikt.parameters.options.flag
 import com.github.ajalt.clikt.parameters.options.option
 import com.github.ajalt.clikt.parameters.types.choice
+import com.github.ajalt.clikt.parameters.types.int
 import com.github.ajalt.clikt.parameters.types.path
 import dev.ohs.trustdemo.trustkit.CardSigner
 import dev.ohs.trustdemo.trustkit.StandIn
@@ -53,9 +54,18 @@ private val SOMSAK_CARDS =
   mapOf("somsak-hepb" to "a3K3X000006MiiXUAS", "somsak-bcg" to "a3K3X000006MiisUAC")
 internal val CARDS = SOMSAK_CARDS.keys + WHO_CARDS.keys + "unknown-key-link"
 
+/** [somsak]'s printed [card], `somsak-hepb` or `somsak-bcg`; null until J1 prints it. */
+internal suspend fun MedplumAdmin.somsakCard(card: String, somsak: Newborn): String? =
+  searchResources("DocumentReference", mapOf("identifier" to somsak.identifier))
+    .mapNotNull { it.cardText() }
+    .firstOrNull {
+      runCatching { CardSigner.product(it) }.getOrNull() == SOMSAK_CARDS.getValue(card)
+    }
+
 class QrCommand : CliktCommand(name = "qr") {
   private val card by argument(help = "Which test card").choice(*CARDS.toTypedArray())
   private val text by option("--text", help = "Print the card's text, for pasting").flag()
+  private val group by option("--group", help = "Print codelab group N's Somsak cards").int()
   private val stackEnv by
     option("--stack-env", help = "The stack's .env file")
       .path(mustExist = true)
@@ -70,12 +80,12 @@ class QrCommand : CliktCommand(name = "qr") {
 
   private fun cardText(): String =
     when (card) {
-      in SOMSAK_CARDS -> somsak(SOMSAK_CARDS.getValue(card))
+      in SOMSAK_CARDS -> somsak()
       in WHO_CARDS -> whoCard(WHO_CARDS.getValue(card))
       else -> unknownKeyLink()
     }
 
-  private fun somsak(product: String): String = runBlocking {
+  private fun somsak(): String = runBlocking {
     val env = StackEnv.load(stackEnv)
     val kesaro =
       MedplumAdmin(
@@ -84,10 +94,7 @@ class QrCommand : CliktCommand(name = "qr") {
         env.require("MEDPLUM_SUPER_ADMIN_CLIENT_SECRET"),
         serverEngine(),
       )
-    kesaro
-      .searchResources("DocumentReference", mapOf("identifier" to HOSPITAL_NUMBER))
-      .mapNotNull { it.cardText() }
-      .firstOrNull { runCatching { CardSigner.product(it) }.getOrNull() == product }
+    kesaro.somsakCard(card, Newborn.somsak(group?.let(::CodelabGroup)))
       ?: throw UsageError("print the cards in J1 first")
   }
 

@@ -107,6 +107,10 @@ class NewbornTest {
       },
     )
     put("birthDate", "2026-11-01")
+    put(
+      "managingOrganization",
+      buildJsonObject { put("reference", "Organization/TrustDemoLomaruDhc") },
+    )
   }
 
   private fun immunization(id: String, patient: String, fingerprint: String) = buildJsonObject {
