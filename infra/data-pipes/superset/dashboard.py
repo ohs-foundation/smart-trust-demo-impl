@@ -39,15 +39,29 @@ LEFT JOIN consent_flat c ON c.patient_id = p.id
 GROUP BY o.name
 """
 
-LAST_DAY = [
+# Superset's "Last day" is yesterday; a codelab watches today.
+LAST_24_HOURS = [
     {
         "clause": "WHERE",
         "expressionType": "SIMPLE",
         "subject": "at",
         "operator": "TEMPORAL_RANGE",
-        "comparator": "Last day",
+        "comparator": 'DATEADD(DATETIME("now"), -24, hour) : now',
     }
 ]
+
+REQUESTS = {"expressionType": "SQL", "sqlExpression": "COUNT(*)", "label": "Requests"}
+
+LABELS = {
+    "login": "Login",
+    "persona": "Persona",
+    "codelab_group": "Codelab group",
+    "record_type": "Record type",
+    "facility": "Facility",
+    "children": "Children",
+    "verified_doses": "Verified or given doses",
+    "shares": "VHL shares",
+}
 
 
 def total(column, label):
@@ -59,21 +73,21 @@ def charts(access, journey):
     return [
         [
             ("Children registered", journey, {"viz_type": "big_number_total", "metric": total("children", "Children")}, 3, 25),
-            ("Doses verified", journey, {"viz_type": "big_number_total", "metric": total("verified_doses", "Verified doses")}, 3, 25),
+            ("Doses verified or given", journey, {"viz_type": "big_number_total", "metric": total("verified_doses", "Doses")}, 3, 25),
             ("VHL shares", journey, {"viz_type": "big_number_total", "metric": total("shares", "Shares")}, 3, 25),
-            ("Requests in the last day", access, {"viz_type": "big_number_total", "metric": "count", "adhoc_filters": LAST_DAY}, 3, 25),
+            ("Requests, last 24 hours", access, {"viz_type": "big_number_total", "metric": REQUESTS, "adhoc_filters": LAST_24_HOURS}, 3, 25),
         ],
         [
             (
-                "Requests by persona, last day",
+                "Requests by persona, last 24 hours",
                 access,
                 {
                     "viz_type": "echarts_timeseries_bar",
                     "x_axis": "at",
                     "time_grain_sqla": "PT15M",
-                    "metrics": ["count"],
+                    "metrics": [REQUESTS],
                     "groupby": ["persona"],
-                    "adhoc_filters": LAST_DAY,
+                    "adhoc_filters": LAST_24_HOURS,
                     "stack": "Stack",
                     "show_legend": True,
                     "rich_tooltip": True,
@@ -90,7 +104,7 @@ def charts(access, journey):
                     "x_axis": "codelab_group",
                     "x_axis_sort": "codelab_group",
                     "x_axis_sort_asc": True,
-                    "metrics": ["count"],
+                    "metrics": [REQUESTS],
                     "groupby": [],
                     "adhoc_filters": [],
                     "row_limit": 100,
@@ -106,9 +120,10 @@ def charts(access, journey):
                 {
                     "viz_type": "echarts_timeseries_bar",
                     "x_axis": "record_type",
-                    "x_axis_sort": "count",
-                    "x_axis_sort_asc": False,
-                    "metrics": ["count"],
+                    "x_axis_sort": "Requests",
+                    "x_axis_sort_asc": True,
+                    "orientation": "horizontal",
+                    "metrics": [REQUESTS],
                     "groupby": [],
                     "adhoc_filters": [],
                     "row_limit": 50,
@@ -123,8 +138,8 @@ def charts(access, journey):
                     "viz_type": "table",
                     "query_mode": "aggregate",
                     "groupby": ["login", "record_type"],
-                    "metrics": ["count", {"expressionType": "SQL", "sqlExpression": "MAX(at)", "label": "Last access"}],
-                    "timeseries_limit_metric": "count",
+                    "metrics": [REQUESTS, {"expressionType": "SQL", "sqlExpression": "MAX(at)", "label": "Last access"}],
+                    "timeseries_limit_metric": REQUESTS,
                     "order_desc": True,
                     "adhoc_filters": [],
                     "row_limit": 200,
@@ -185,7 +200,7 @@ def layout(rows):
 
 def main():
     from superset import db, security_manager
-    from superset.connectors.sqla.models import SqlaTable, SqlMetric
+    from superset.connectors.sqla.models import SqlaTable
     from superset.models.core import Database
     from superset.models.dashboard import Dashboard
     from superset.models.slice import Slice
@@ -214,8 +229,8 @@ def main():
         db.session.add(table)
         db.session.flush()
         table.fetch_metadata()
-        if not any(metric.metric_name == "count" for metric in table.metrics):
-            table.metrics.append(SqlMetric(metric_name="count", expression="COUNT(*)"))
+        for column in table.columns:
+            column.verbose_name = LABELS.get(column.column_name)
         if temporal:
             table.main_dttm_col = temporal
             for column in table.columns:
