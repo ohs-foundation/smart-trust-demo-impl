@@ -28,6 +28,7 @@ import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -43,12 +44,62 @@ private val records: JsonObject =
 
 private fun JsonObject.records(name: String) = getValue(name).jsonArray.map { it.jsonObject }
 
-private suspend fun FakeMedplum.seed(records: List<JsonObject>) {
+private suspend fun FakeMedplum.seed(records: List<JsonObject>, group: CodelabGroup?) {
   admin.searchJson("Patient", emptyMap())
   val project = stored.keys.single { it.startsWith("Project/") }.substringAfter('/')
+  val accounts = admin.accounts(group).map { buildJsonObject { put("reference", it) } }
   records.forEach {
     stored["${it.text("resourceType")}/${it.text("id")}"] =
-      JsonObject(it + ("meta" to JsonObject(mapOf("project" to JsonPrimitive(project)))))
+      JsonObject(
+        it +
+          ("meta" to
+            JsonObject(
+              mapOf("project" to JsonPrimitive(project), "accounts" to JsonArray(accounts))
+            ))
+      )
+  }
+}
+
+private val linkField =
+  mapOf("QuestionnaireResponse" to "subject", "List" to "subject", "Task" to "for")
+
+private fun JsonElement.renamed(group: CodelabGroup, ids: Set<String>): JsonElement =
+  when (this) {
+    is JsonObject ->
+      JsonObject(
+        mapValues { (key, value) ->
+          val text = (value as? JsonPrimitive)?.content.orEmpty()
+          when {
+            key == "id" && text in ids -> JsonPrimitive(group.id(text))
+            key == "reference" && text.substringAfter('/') in ids ->
+              JsonPrimitive("${text.substringBefore('/')}/${group.id(text.substringAfter('/'))}")
+            key == "given" && value is JsonArray ->
+              JsonArray(value.map { JsonPrimitive(group.named((it as JsonPrimitive).content)) })
+            else -> value.renamed(group, ids)
+          }
+        }
+      )
+    is JsonArray -> JsonArray(map { it.renamed(group, ids) })
+    else -> this
+  }
+
+/** [record] as one group's copy (or the default demo's), at that scope's facility and Somsak. */
+private fun placed(record: JsonObject, group: CodelabGroup?, ids: Set<String>): JsonObject {
+  val copy = group?.let { record.renamed(it, ids) as JsonObject } ?: record
+  val scope = group?.let(Scope::of) ?: Scope.default()
+  val somsak = buildJsonObject { put("reference", "Patient/${group?.id("Somsak") ?: "Somsak"}") }
+  val type = copy.text("resourceType")
+  val field = linkField[type] ?: "patient"
+  return when {
+    type == "Patient" ->
+      JsonObject(
+        copy + ("managingOrganization" to buildJsonObject { put("reference", scope.facility) })
+      )
+    type == "Group" -> copy
+    type == "Provenance" ->
+      JsonObject(copy + ("target" to JsonArray(copy.getValue("target").jsonArray + somsak)))
+    field in copy -> copy
+    else -> JsonObject(copy + (field to somsak))
   }
 }
 
@@ -57,12 +108,47 @@ private data class World(val hapi: FakeStoryHapi, val medplum: FakeMedplum, val 
 private const val EXPLICIT_CONSENT =
   "http://smart.who.int/trust-phw/StructureDefinition/PHWExplicitConsent"
 
+private val share = buildJsonObject {
+  put("resourceType", "Consent")
+  put("id", "Share")
+  put("status", "active")
+  put("scope", buildJsonObject { put("text", "patient-privacy") })
+  put("category", JsonArray(listOf(buildJsonObject { put("text", "59284-0") })))
+  put(
+    "meta",
+    buildJsonObject { put("profile", JsonArray(listOf(JsonPrimitive(EXPLICIT_CONSENT)))) },
+  )
+}
+
 private val now = Clock.fixed(Instant.parse("2026-11-13T02:59:00Z"), ZoneOffset.ofHours(7))
 
-private suspend fun world(state: StoryState, extra: List<JsonObject> = emptyList()): World {
-  val hapi = FakeStoryHapi(records.records("hapi") + extra)
-  val medplum = FakeMedplum().also { it.seed(records.records("medplum")) }
-  return World(hapi, medplum, TimeMove({ state }, hapi.server, medplum.admin, now))
+private suspend fun world(
+  state: StoryState,
+  extra: List<JsonObject> = emptyList(),
+  cast: List<CodelabGroup?> = listOf(null),
+  moving: CodelabGroup? = null,
+  extraIn: CodelabGroup? = moving,
+): World {
+  val ids =
+    (records.records("hapi") + records.records("medplum")).mapNotNull { it.text("id") }.toSet()
+  val hapi =
+    FakeStoryHapi(
+      cast.flatMap { group ->
+        (records.records("hapi") + extra.takeIf { group == extraIn }.orEmpty()).map {
+          placed(it, group, ids)
+        }
+      }
+    )
+  val medplum =
+    FakeMedplum().also { fake ->
+      fake.admin.seedBase(ig)
+      cast.filterNotNull().forEach { fake.admin.seedBase(ig, it) }
+      cast.forEach { group ->
+        fake.seed(records.records("medplum").map { placed(it, group, ids) }, group)
+      }
+    }
+  val scope = moving?.let(Scope::of) ?: Scope.default()
+  return World(hapi, medplum, TimeMove({ state }, hapi.server, medplum.admin, now, scope))
 }
 
 private fun Immunization.occurrenceDate(): String = fields().text("occurrenceDateTime")!!
@@ -123,17 +209,6 @@ class TimeMoveTest {
 
   @Test
   fun moveIsRefusedWhileSharesExist() = runTest {
-    val share = buildJsonObject {
-      put("resourceType", "Consent")
-      put("id", "Share")
-      put("status", "active")
-      put("scope", buildJsonObject { put("text", "patient-privacy") })
-      put("category", JsonArray(listOf(buildJsonObject { put("text", "59284-0") })))
-      put(
-        "meta",
-        buildJsonObject { put("profile", JsonArray(listOf(JsonPrimitive(EXPLICIT_CONSENT)))) },
-      )
-    }
     val refused =
       assertFailsWith<MoveRefused> {
         world(fixtureState("steps/before-YEAR.json"), listOf(share)).move.plan(false)
@@ -198,6 +273,77 @@ class TimeMoveTest {
     )
     assertEquals("completed", hapi.stored.getValue("Task/BookedReminder").text("status"))
     assertEquals("requested", hapi.stored.getValue("Task/Reminder").text("status"))
+  }
+
+  @Test
+  fun aGroupsMoveShiftsOnlyItsDates() = runTest {
+    val one = CodelabGroup(1)
+    val (hapi, medplum, move) =
+      world(
+        fixtureState("steps/before-YEAR.json"),
+        cast = listOf(null, one, CodelabGroup(2)),
+        moving = one,
+      )
+    val hapiBefore = hapi.stored.toMap()
+    val medplumBefore = medplum.stored.toMap()
+
+    val plan = move.plan(withYearDoses = true)
+    assertTrue(plan.changes.isNotEmpty() && plan.changes.all { it.reference.endsWith("-g1") })
+    assertTrue("Move group 1 J3 to J4.0" in plan.describe())
+    move.apply(plan)
+
+    val own = { key: String -> key.endsWith("-g1") }
+    assertEquals(hapiBefore.size + 4, hapi.stored.size)
+    assertEquals(
+      hapiBefore.filterKeys { !own(it) },
+      hapi.stored.filterKeys { it in hapiBefore && !own(it) },
+    )
+    assertEquals(medplumBefore.filterKeys { !own(it) }, medplum.stored.filterKeys { !own(it) })
+    assertEquals("2025-11-16", hapi.stored.getValue("Patient/Somsak-g1").text("birthDate"))
+    assertEquals(
+      "2025-11-16",
+      medplum.stored.getValue("Patient/TaifafekiSomsak-g1").text("birthDate"),
+    )
+    assertEquals(
+      List(4) { "Patient/Somsak-g1" },
+      plan.yearDoses.map { it.fields().getValue("patient").jsonObject.text("reference") },
+    )
+  }
+
+  @Test
+  fun theDefaultMoveLeavesGroupsAlone() = runTest {
+    val (hapi, medplum, move) =
+      world(
+        fixtureState("steps/before-YEAR.json"),
+        cast = listOf(null, CodelabGroup(1), CodelabGroup(2)),
+      )
+    val hapiBefore = hapi.stored.toMap()
+    val medplumBefore = medplum.stored.toMap()
+
+    val plan = move.plan(withYearDoses = true)
+    assertTrue(plan.changes.isNotEmpty() && plan.changes.none { "-g" in it.reference })
+    move.apply(plan)
+
+    val grouped = { key: String -> "-g" in key }
+    assertEquals(hapiBefore.filterKeys(grouped), hapi.stored.filterKeys(grouped))
+    assertEquals(medplumBefore.filterKeys(grouped), medplum.stored.filterKeys(grouped))
+    assertEquals("2025-11-16", hapi.stored.getValue("Patient/Somsak").text("birthDate"))
+    assertEquals(
+      List(4) { "Patient/Somsak" },
+      plan.yearDoses.map { it.fields().getValue("patient").jsonObject.text("reference") },
+    )
+  }
+
+  @Test
+  fun anotherGroupsShareDoesNotRefuseTheMove() = runTest {
+    val one = CodelabGroup(1)
+    val two = CodelabGroup(2)
+    val state = fixtureState("steps/before-YEAR.json")
+    val cast = listOf(null, one, two)
+    world(state, listOf(share), cast, moving = one, extraIn = two).move.plan(false)
+    assertFailsWith<MoveRefused> {
+      world(state, listOf(share), cast, moving = one, extraIn = one).move.plan(false)
+    }
   }
 
   @Test

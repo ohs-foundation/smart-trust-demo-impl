@@ -208,7 +208,24 @@ class TimeCommand : CliktCommand(name = "time") {
   override fun run() = Unit
 }
 
-class MoveCommand : StackCommand("move") {
+abstract class TimeSubcommand(name: String) : StackCommand(name) {
+  private val group by option("--group", help = "Move only codelab group N's story").int()
+
+  protected fun timeMove(onesa: FhirServer, kesaro: MedplumAdmin): TimeMove {
+    val codelab = group?.let(::CodelabGroup)
+    val scope = codelab?.let(Scope::of) ?: Scope.default()
+    val states =
+      StepEngine(
+        onesa,
+        kesaro,
+        hospitalNumber = Newborn.somsak(codelab).hospitalNumber,
+        scope = scope,
+      )
+    return TimeMove(states, onesa, kesaro, scope = scope)
+  }
+}
+
+class MoveCommand : TimeSubcommand("move") {
   private val target by argument(help = "The only supported move: J4.0")
   private val withYearDoses by
     option("--with-year-doses", help = "Also write the year's doses in Onesa").flag()
@@ -219,7 +236,7 @@ class MoveCommand : StackCommand("move") {
   override fun run() = runBlocking {
     if (target != "J4.0") throw UsageError("only the move to J4.0 is supported, not $target")
     val stack = Stack(StackEnv.load(stackEnv), stackEnv)
-    val move = TimeMove(StepEngine(stack.onesa, stack.kesaro), stack.onesa, stack.kesaro)
+    val move = timeMove(stack.onesa, stack.kesaro)
     try {
       val plan = move.plan(withYearDoses)
       echo(plan.describe())
@@ -234,12 +251,12 @@ class MoveCommand : StackCommand("move") {
   }
 }
 
-class ExpireConsentsCommand : StackCommand("expire-consents") {
+class ExpireConsentsCommand : TimeSubcommand("expire-consents") {
   override fun help(context: Context) = "End the current consents a minute ago."
 
   override fun run() = runBlocking {
     val stack = Stack(StackEnv.load(stackEnv), stackEnv)
-    val move = TimeMove(StepEngine(stack.onesa, stack.kesaro), stack.onesa, stack.kesaro)
+    val move = timeMove(stack.onesa, stack.kesaro)
     val ended = move.expireConsents()
     echo(
       if (ended.isEmpty()) "No active consents to end."
