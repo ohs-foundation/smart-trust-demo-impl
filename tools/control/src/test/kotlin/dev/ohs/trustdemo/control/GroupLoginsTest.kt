@@ -32,7 +32,6 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
 private const val SHARED = "shared-demo-pw"
-private const val KEYCLOAK_USER_ID = "http://ohs.dev/identifiers/keycloak-user-id"
 
 class GroupLoginsTest {
   private val group = CodelabGroup(2)

@@ -48,7 +48,6 @@ object Seed {
   private const val LOMARU = "TrustDemoLomaruDhc"
   private const val PARENT_PATIENTS = "TrustDemoBounmyPatient,TrustDemoKhamlaPatient"
   private const val HEPB_PRODUCT = "a3K3X000006MiiXUAS"
-  private const val KEYCLOAK_USER_ID = "http://ohs.dev/identifiers/keycloak-user-id"
   private const val BOUNMY = "TrustDemoBounmyPatient"
   private const val KHAMLA = "TrustDemoKhamlaPatient"
   private const val SNOMED = "http://snomed.info/sct"

@@ -20,13 +20,8 @@ import dev.ohs.fhir.model.r4.Identifier
 import dev.ohs.fhir.model.r4.Practitioner
 import dev.ohs.fhir.model.r4.String as FhirString
 import dev.ohs.fhir.model.r4.Uri
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonArray
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
+import kotlinx.serialization.json.JsonObject
 
-private const val KEYCLOAK_USER_ID = "http://ohs.dev/identifiers/keycloak-user-id"
 private const val CHW_GROUP = "/Trust demo CHW"
 private const val CLINICIAN_GROUP = "/Trust demo clinician"
 private const val LAST_NAME = "(TEST ONLY)"
@@ -91,7 +86,7 @@ class GroupLogins(
       .forEach { keycloak.delete(it) }
   }
 
-  private fun user(group: CodelabGroup, persona: Persona, username: String) = buildJsonObject {
+  private fun user(group: CodelabGroup, persona: Persona, username: String): JsonObject {
     val (given, fhirUser, realmGroup) =
       when (persona) {
         Persona.CHW -> Triple("Vilay", "Practitioner/${group.id(VILAY)}", CHW_GROUP)
@@ -102,32 +97,8 @@ class GroupLogins(
         Persona.MOTHER ->
           Triple("Khamla", "Patient/${group.id("TrustDemoKhamlaPatient")}", FAMILY_GROUP)
       }
-    put("username", username)
-    put("enabled", true)
-    put("emailVerified", true)
-    put("firstName", group.named(given))
-    put("lastName", LAST_NAME)
-    put("email", "$username@$EMAIL_DOMAIN")
-    put(
-      "attributes",
-      buildJsonObject {
-        put("codelabGroup", JsonArray(listOf(JsonPrimitive("${group.number}"))))
-        put("fhirUser", JsonArray(listOf(JsonPrimitive(fhirUser))))
-      },
-    )
-    put("groups", buildJsonArray { add(JsonPrimitive(realmGroup)) })
-    put(
-      "credentials",
-      buildJsonArray {
-        add(
-          buildJsonObject {
-            put("type", "password")
-            put("value", password)
-            put("temporary", false)
-          }
-        )
-      },
-    )
+    val attributes = mapOf("codelabGroup" to "${group.number}", "fhirUser" to fhirUser)
+    return keycloakUser(username, group.named(given), LAST_NAME, realmGroup, attributes, password)
   }
 
   private companion object {

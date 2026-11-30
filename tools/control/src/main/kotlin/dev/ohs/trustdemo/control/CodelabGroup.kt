@@ -23,7 +23,6 @@ import kotlinx.serialization.json.jsonObject
 const val GROUP_SYSTEM = "http://ohs.dev/fhir/trust-demo/codelab-group"
 
 private const val DEFAULT_FACILITY = "Organization/TrustDemoLomaruDhc"
-private val DEFAULT_KESARO_ACCOUNTS = listOf("TrustDemoKesaroHospital", "TrustDemoKesaroClinic")
 private val SHARED_TYPES =
   setOf(
     "Organization",
@@ -70,7 +69,7 @@ data class CodelabGroup(val number: Int) {
 }
 
 /** The records one run touches: the default demo, or a single group's copy of it. */
-data class Scope(val group: CodelabGroup?, val facility: String, val kesaroAccounts: List<String>) {
+data class Scope(val group: CodelabGroup?, val facility: String) {
   /**
    * Search parameters narrowing [type] to this scope's Onesa facility; empty for shared types. A
    * Bundle has none: search it with [searchScoped].
@@ -89,10 +88,9 @@ data class Scope(val group: CodelabGroup?, val facility: String, val kesaroAccou
   }
 
   companion object {
-    fun default(): Scope = Scope(null, DEFAULT_FACILITY, DEFAULT_KESARO_ACCOUNTS)
+    fun default(): Scope = Scope(null, DEFAULT_FACILITY)
 
-    fun of(group: CodelabGroup): Scope =
-      Scope(group, group.id(DEFAULT_FACILITY), DEFAULT_KESARO_ACCOUNTS.map(group::id))
+    fun of(group: CodelabGroup): Scope = Scope(group, group.id(DEFAULT_FACILITY))
   }
 }
 

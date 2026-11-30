@@ -32,12 +32,55 @@ import io.ktor.http.content.TextContent
 import io.ktor.http.isSuccess
 import io.ktor.http.parameters
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 
 private const val USER_PAGE = 100
+private const val EMAIL_DOMAIN = "trust-demo.example"
+
+/** The identifier system on a Practitioner naming its login's Keycloak user id. */
+internal const val KEYCLOAK_USER_ID = "http://ohs.dev/identifiers/keycloak-user-id"
+
+/**
+ * A demo login for [KeycloakAdmin.create]: in [realmGroup], carrying [attributes] such as
+ * `fhirUser`, and signing in with the demo's shared [password], which it is never asked to change.
+ */
+internal fun keycloakUser(
+  username: String,
+  firstName: String,
+  lastName: String,
+  realmGroup: String,
+  attributes: Map<String, String>,
+  password: String,
+): JsonObject = buildJsonObject {
+  put("username", username)
+  put("enabled", true)
+  put("emailVerified", true)
+  put("firstName", firstName)
+  put("lastName", lastName)
+  put("email", "$username@$EMAIL_DOMAIN")
+  put("attributes", JsonObject(attributes.mapValues { JsonArray(listOf(JsonPrimitive(it.value))) }))
+  put("groups", buildJsonArray { add(JsonPrimitive(realmGroup)) })
+  put(
+    "credentials",
+    buildJsonArray {
+      add(
+        buildJsonObject {
+          put("type", "password")
+          put("value", password)
+          put("temporary", false)
+        }
+      )
+    },
+  )
+}
 
 /**
  * The part of Keycloak's admin API the CLI uses, as its own service account (a client of the demo

@@ -32,6 +32,7 @@ import com.github.ajalt.clikt.parameters.options.option
 import com.github.ajalt.clikt.parameters.options.required
 import com.github.ajalt.clikt.parameters.types.int
 import com.github.ajalt.clikt.parameters.types.path
+import com.github.ajalt.clikt.parameters.types.restrictTo
 import com.github.ajalt.mordant.input.interactiveSelectList
 import com.github.ajalt.mordant.terminal.YesNoPrompt
 import io.ktor.client.engine.cio.CIO
@@ -332,7 +333,7 @@ private fun codelabGroups(env: StackEnv, stack: Stack): CodelabGroups {
 }
 
 class GroupsAddCommand : StackCommand("add") {
-  private val count by argument(help = "How many groups to add").int()
+  private val count by argument(help = "How many groups to add").int().restrictTo(min = 1)
 
   override fun help(context: Context) =
     "Add numbered copies of the demo's cast, each with its own logins."
@@ -346,11 +347,23 @@ class GroupsAddCommand : StackCommand("add") {
 }
 
 class GroupsListCommand : StackCommand("list") {
-  override fun help(context: Context) = "List the codelab groups and their logins."
+  override fun help(context: Context) = "List the codelab groups, their logins and story steps."
 
   override fun run() = runBlocking {
     val env = StackEnv.load(stackEnv)
-    codelabGroups(env, Stack(env, stackEnv)).list().forEach { echo(it.describe()) }
+    val stack = Stack(env, stackEnv)
+    codelabGroups(env, stack).list().forEach { group ->
+      val state =
+        StepEngine(
+            stack.onesa,
+            stack.kesaro,
+            hospitalNumber = group.hospitalNumber,
+            scope = Scope.of(group),
+          )
+          .state()
+      val step = StepEngine.currentStep(state)?.let { "${it.code} · ${it.title}" } ?: "done"
+      echo(group.describe(step))
+    }
   }
 }
 

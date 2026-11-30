@@ -144,13 +144,17 @@ The debug build trusts `stack/tls/ca.crt`, so `make stack-up` comes first. Sign 
 | `inspect [J1\|J2\|J3a\|J3b\|Year\|J4.0\|J4.1]` | the records behind the current or named step (`--json` in full) |
 | `watch` | follows the story live from HAPI's webhook and a poll |
 | `family add --patient <id> --username <name>` | a family-wallet login for a registered parent, with a one-time password (needs `FHIR_GATEWAY_KEYCLOAK_CLIENT_SECRET` in the env file) |
-| `groups add <count>` / `groups list` | add numbered, walled-off copies of the cast (records on both servers, four Keycloak logins and Anan's Medplum login each), or list the groups with their usernames; every login uses `TRUSTDEMO_USER_PASSWORD` |
+| `groups add <count>` / `groups list` | add numbered, walled-off copies of the cast (records on both servers, four Keycloak logins and Anan's Medplum login each; a group a failed add left half made is completed first), or list the groups with their usernames and story step; every login uses `TRUSTDEMO_USER_PASSWORD` |
 | `qr <card>` | prints a test QR (`--text` for pasting) |
 | `time move J4.0` | shifts every story date so J4.0 falls today (`--dry-run`, `--with-year-doses`) |
 | `time expire-consents` | ends the current consents a minute ago |
 
 `status`, `journeys`, `inspect` and `watch` follow Somsak unless given `--newborn <hospital number>`. A
 newborn is found on Medplum by that number and on Onesa through the fingerprints of the cards issued for it.
+`--group N` points `status`, `journeys`, `inspect`, `watch`, `qr`, `time` and `reset` at codelab group N (its
+Somsak, its facility on Onesa, its hospital and clinic on Medplum) and leaves the default demo and other groups
+alone; `family add --group N` tags the login with the group, so `reset --group N` deletes it, and refuses a parent
+the group's facility does not manage.
 
 `family add` refuses a Patient that is not on Onesa, a username or parent that already has a login, and a parent
 with no household: the wallet reaches a household from the parent's Patient link to a RelatedPerson, as the Group

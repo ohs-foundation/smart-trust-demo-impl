@@ -16,17 +16,12 @@
 package dev.ohs.trustdemo.control
 
 import com.github.ajalt.clikt.core.CliktError
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonArray
-import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.put
 
 internal const val FAMILY_GROUP = "/Trust demo family"
-internal const val EMAIL_DOMAIN = "trust-demo.example"
 
 /** A family login just created; it signs in with the demo's shared password. */
 data class FamilyLogin(val username: String, val patient: String, val household: String)
@@ -111,38 +106,25 @@ class Families(
     )
   }
 
-  private fun user(username: String, patientId: String, patient: JsonObject, group: CodelabGroup?) =
-    buildJsonObject {
-      val name = patient["name"]?.jsonArray?.firstOrNull()?.jsonObject
-      put("username", username)
-      put("enabled", true)
-      put("emailVerified", true)
-      put(
-        "firstName",
-        name?.get("given")?.jsonArray?.firstOrNull()?.let { (it as JsonPrimitive).content }
-          ?: username,
-      )
-      put("lastName", name?.text("family") ?: "(TEST ONLY)")
-      put("email", "$username@$EMAIL_DOMAIN")
-      put(
-        "attributes",
-        buildJsonObject {
-          put("fhirUser", JsonArray(listOf(JsonPrimitive("Patient/$patientId"))))
-          group?.let { put("codelabGroup", JsonArray(listOf(JsonPrimitive("${it.number}")))) }
-        },
-      )
-      put("groups", buildJsonArray { add(JsonPrimitive(FAMILY_GROUP)) })
-      put(
-        "credentials",
-        buildJsonArray {
-          add(
-            buildJsonObject {
-              put("type", "password")
-              put("value", password)
-              put("temporary", false)
-            }
-          )
-        },
-      )
+  private fun user(
+    username: String,
+    patientId: String,
+    patient: JsonObject,
+    group: CodelabGroup?,
+  ): JsonObject {
+    val name = patient["name"]?.jsonArray?.firstOrNull()?.jsonObject
+    val attributes = buildMap {
+      put("fhirUser", "Patient/$patientId")
+      group?.let { put("codelabGroup", "${it.number}") }
     }
+    return keycloakUser(
+      username,
+      name?.get("given")?.jsonArray?.firstOrNull()?.let { (it as JsonPrimitive).content }
+        ?: username,
+      name?.text("family") ?: "(TEST ONLY)",
+      FAMILY_GROUP,
+      attributes,
+      password,
+    )
+  }
 }

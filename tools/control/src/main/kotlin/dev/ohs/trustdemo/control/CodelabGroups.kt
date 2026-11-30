@@ -15,7 +15,6 @@
  */
 package dev.ohs.trustdemo.control
 
-import com.github.ajalt.clikt.core.CliktError
 import com.github.ajalt.clikt.core.UsageError
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
@@ -34,7 +33,6 @@ class CodelabGroups(
    * last, so a group whose seed failed keeps no logins and its number is reused by the next add.
    */
   suspend fun add(count: Int, today: LocalDate): List<Int> {
-    if (count < 1) throw CliktError("Add at least one group, not ")
     val tagged = tagged()
     val unfinished = tagged.filterValues { it.isNotEmpty() }.keys.take(count)
     val first = (tagged.keys.maxOfOrNull { it.number } ?: 0) + 1
@@ -93,11 +91,12 @@ class CodelabGroups(
 private fun CodelabGroup.missingFrom(tagged: Map<Int, List<String>>) =
   logins.values.filterNot { it in tagged[number].orEmpty() }
 
-/** What a participant needs to sign in to [group], without the password. */
-fun CodelabGroup.describe(): String = buildString {
+/** What a participant needs to sign in to [group], without the password, and its story [step]. */
+fun CodelabGroup.describe(step: String? = null): String = buildString {
   appendLine("Group $number")
   logins.forEach { (persona, username) -> appendLine("  ${persona.name.lowercase()}: $username") }
   appendLine("  Anan: $ananEmail")
-  appendLine("  Somsak N: $hospitalNumber")
+  appendLine("  ${named("Somsak")}: $hospitalNumber")
+  step?.let { appendLine("  step: $it") }
   append("  password: TRUSTDEMO_USER_PASSWORD")
 }
