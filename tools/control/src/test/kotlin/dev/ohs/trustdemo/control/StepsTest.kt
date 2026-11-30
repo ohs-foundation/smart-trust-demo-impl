@@ -15,6 +15,7 @@
  */
 package dev.ohs.trustdemo.control
 
+import com.github.ajalt.clikt.core.UsageError
 import dev.ohs.fhir.model.r4.Immunization
 import dev.ohs.fhir.model.r4.Patient
 import dev.ohs.trustdemo.trustkit.CardSigner
@@ -33,6 +34,7 @@ import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -238,6 +240,22 @@ class StepsTest {
     assertContains(currentStep(state), "(trust-demo qr <card> --group 2)")
     assertContains(status(state), "Keycloak: vilay2, chanthason2, bounmy2, khamla2\n")
     assertContains(status(state), "Medplum:  anan2@kesaro.example")
+  }
+
+  @Test
+  fun aGroupNotSetUpIsExplained() = runTest {
+    val failure =
+      assertFailsWith<UsageError> { stateOf(FakeStoryHapi(), kesaro(), CodelabGroup(9)) }
+
+    assertEquals("Group 9 is not set up — run `trust-demo groups add`", failure.message)
+  }
+
+  @Test
+  fun theDefaultOnANeverResetStackIsNotStarted() = runTest {
+    val state = stateOf(FakeStoryHapi(), FakeMedplum())
+
+    assertEquals(Step.J1, StepEngine.currentStep(state))
+    assertEquals("not started", statusLine(state, Step.J1))
   }
 
   @Test

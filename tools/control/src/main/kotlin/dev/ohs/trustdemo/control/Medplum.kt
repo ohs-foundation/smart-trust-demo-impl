@@ -479,11 +479,12 @@ class MedplumAdmin(
 
   /** The hospital's and clinic's `Organization/<id>` for [group], or for the default demo. */
   suspend fun accounts(group: CodelabGroup?): List<String> =
+    checkNotNull(findAccounts(group)) { "seedBase must run first" }
+
+  /** Like [accounts], or null until [seedBase] has written the hospital and clinic. */
+  suspend fun findAccounts(group: CodelabGroup?): List<String>? =
     listOf(HOSPITAL, CLINIC).map { igId ->
-      val organization =
-        checkNotNull(findByIgId("Organization", group?.id(igId) ?: igId)) {
-          "seedBase must run first"
-        }
+      val organization = findByIgId("Organization", group?.id(igId) ?: igId) ?: return null
       "Organization/${organization.id()}"
     }
 

@@ -15,6 +15,7 @@
  */
 package dev.ohs.trustdemo.control
 
+import com.github.ajalt.clikt.core.UsageError
 import dev.ohs.fhir.model.r4.Resource
 import dev.ohs.trustdemo.trustkit.CardSigner
 import java.security.MessageDigest
@@ -572,18 +573,24 @@ class StepEngine(
   /**
    * The reset day is the IG's J3 moved by the shift in the scope's Somsak's earliest issued card's
    * vaccination date; before J1 issues cards it is today. Any other newborn is found on Onesa
-   * through the fingerprints of the cards issued for their hospital number.
+   * through the fingerprints of the cards issued for their hospital number. A group whose hospital
+   * and clinic are not on Medplum is refused; the default demo before its first reset is not.
    */
   override suspend fun state(): StoryState = coroutineScope {
     val today = LocalDate.now(clock)
-    val accounts = async { kesaro.accounts(scope.group) }
+    val accounts = async { kesaro.findAccounts(scope.group) }
     val anchor = Newborn(hospitalNumber).anchor
     val cards = kesaro.searchResources(anchor.type, anchor.params)
     val somsak = Newborn.somsak(scope.group)
     val newborn =
       if (hospitalNumber == somsak.hospitalNumber) somsak
       else Newborn(hospitalNumber, onesaIds(cards))
-    val (_, clinic) = accounts.await()
+    val clinic =
+      accounts.await()?.last()
+        ?: scope.group?.let {
+          throw UsageError("Group ${it.number} is not set up — run `trust-demo groups add`")
+        }
+        ?: UNRESOLVED_CLINIC
     val searches =
       expectationsFor(newborn, scope, clinic)
         .values
