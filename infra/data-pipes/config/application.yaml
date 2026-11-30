@@ -14,7 +14,7 @@ fhirdata:
   # Only what the dashboard charts, to keep runs light on the one VM
   resourceList: "Patient,Organization,Immunization,Consent,AuditEvent"
 
-  numThreads: 1
+  numThreads: 2
 
   # A full run (trust-demo reset starts one) rebuilds the tables, so deleted records drop out
   recreateSinkTables: true
