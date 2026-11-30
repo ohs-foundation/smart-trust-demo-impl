@@ -223,6 +223,33 @@ class StepsTest {
   }
 
   @Test
+  fun aGroupsOtherChildIsNotCountedForItsSomsak() = runTest {
+    val group = CodelabGroup(2)
+    val medplum = kesaro(group)
+    val noy = registered("Noy", "Noy2", "$LOMARU-g2", TODAY)
+    val fenced =
+      listOf(
+        "Registration questionnaire response",
+        "Verification provenance",
+        "Access audit event, released",
+      )
+    suspend fun met(vararg children: Pair<String, String>): List<Boolean> {
+      val records =
+        children.flatMap { (id, given) ->
+          registered(id, given, "$LOMARU-g2", TODAY) + verified(id) + accessed(id)
+        }
+      val state = stateOf(FakeStoryHapi(records), medplum, group)
+      return fenced.map { label ->
+        state.isMet(state.expectations.values.flatten().single { it.label == label })
+      }
+    }
+
+    assertEquals(0, stateOf(FakeStoryHapi(noy), medplum, group).metCount(Step.J2))
+    assertEquals(listOf(false, false, false), met("Noy" to "Noy2"))
+    assertEquals(listOf(true, true, true), met("Noy" to "Noy2", "Two" to "Somsak2"))
+  }
+
+  @Test
   fun hepBCodedForTheScheduleMeetsJ3b() = runTest {
     val epi = ig.single { it.id == "TrustDemoOnesaEpiSchedule" }.fields().text("url")!!
     val medplum = kesaro()
@@ -312,6 +339,7 @@ private const val LOMARU = "Organization/TrustDemoLomaruDhc"
 private const val PREQUAL = "http://smart.who.int/pcmt-vaxprequal/CodeSystem/PreQualProductIds"
 private const val HEPB = "a3K3X000006MiiXUAS"
 private const val BCG = "a3K3X000006MiisUAC"
+private const val DESIGN = "http://smart.who.int/trust-demo/StructureDefinition"
 
 private suspend fun kesaro(vararg groups: CodelabGroup) =
   FakeMedplum().apply {
@@ -394,6 +422,32 @@ private fun parent(child: String, role: String) =
     putJsonArray("relationship") {
       add(coded("http://terminology.hl7.org/CodeSystem/v3-RoleCode" to role))
     }
+  }
+
+/** The verification Provenance the app writes for [child]'s Hep B dose, naming the child too. */
+private fun verified(child: String) =
+  record("Provenance", "$child-verification") {
+    putJsonObject("meta") {
+      putJsonArray("profile") { add("$DESIGN/TrustDemoOnesaDvcVerification") }
+    }
+    putJsonArray("target") {
+      addJsonObject { put("reference", "Immunization/$child-hepb") }
+      addJsonObject { put("reference", "Patient/$child") }
+    }
+    put("recorded", "${TODAY}T09:00:00Z")
+    putJsonArray("agent") { addJsonObject { put("who", reference("Practitioner/nurse")) } }
+  }
+
+/** The VHL service's released access to [child]'s summary. */
+private fun accessed(child: String) =
+  record("AuditEvent", "$child-access") {
+    putJsonObject("meta") { putJsonArray("profile") { add("$DESIGN/TrustDemoOnesaVhlAccess") } }
+    put("type", buildJsonObject { put("code", "rest") })
+    put("recorded", "${TODAY}T10:00:00Z")
+    put("outcome", "0")
+    putJsonArray("agent") { addJsonObject { put("requestor", false) } }
+    put("source", buildJsonObject { put("observer", reference("Device/vhl")) })
+    putJsonArray("entity") { addJsonObject { put("what", reference("Patient/$child")) } }
   }
 
 private fun dose(

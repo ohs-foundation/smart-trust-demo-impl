@@ -150,9 +150,11 @@ class FakeStoryHapi(records: List<JsonObject> = emptyList()) {
   private fun JsonObject.text(field: String, name: String) = this[field]?.jsonObject?.text(name)
 
   private fun JsonObject.patients() =
-    references(PATIENT_FIELDS[text("resourceType")] ?: "patient").filter {
-      it.startsWith("Patient/")
-    }
+    when (text("resourceType")) {
+      "AuditEvent" ->
+        this["entity"]?.jsonArray.orEmpty().mapNotNull { it.jsonObject.text("what", "reference") }
+      else -> references(PATIENT_FIELDS[text("resourceType")] ?: "patient")
+    }.filter { it.startsWith("Patient/") }
 
   private fun JsonObject.references(field: String): List<String> =
     when (val element = this[field]) {

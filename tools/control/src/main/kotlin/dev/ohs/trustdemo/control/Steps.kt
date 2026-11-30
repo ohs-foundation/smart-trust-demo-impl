@@ -200,9 +200,9 @@ data class Newborn(
   internal val onesaPatient: Map<String, String> =
     onesaIds?.let { mapOf("_id" to it.ids()) } ?: mapOf("family" to "Sengmany", "given" to given)
 
-  /** What narrows a search of records that are not filed under a patient, to this child's. */
-  internal fun narrowed(param: String, forEach: (String) -> String = { it }): Map<String, String> =
-    onesaIds?.let { ids -> mapOf(param to ids.ids(forEach)) }.orEmpty()
+  internal val onesaSubject: Map<String, String> =
+    onesaIds?.let { mapOf("subject" to it.ids { id -> "Patient/$id" }) }
+      ?: mapOf("subject:Patient.given" to given)
 
   private fun List<String>.ids(forEach: (String) -> String = { it }) =
     ifEmpty { listOf(NOT_REGISTERED) }.joinToString(",", transform = forEach)
@@ -334,7 +334,7 @@ fun expectationsFor(
           Server.HAPI,
           hapi(
             "QuestionnaireResponse",
-            mapOf("questionnaire" to REGISTRATION) + newborn.narrowed("subject") { "Patient/$it" },
+            mapOf("questionnaire" to REGISTRATION) + newborn.onesaSubject,
           ),
           someWithStatus("completed", "amended"),
           statusMiss("completed", "amended"),
@@ -403,8 +403,7 @@ fun expectationsFor(
           Server.HAPI,
           hapi(
             "Provenance",
-            mapOf("_profile" to "$DESIGN/TrustDemoOnesaDvcVerification") +
-              newborn.narrowed("patient"),
+            mapOf("_profile" to "$DESIGN/TrustDemoOnesaDvcVerification") + onesaOwn,
           ),
           anyFound(),
         ),
@@ -504,8 +503,7 @@ fun expectationsFor(
           Server.HAPI,
           hapi(
             "AuditEvent",
-            mapOf("_profile" to "$DESIGN/TrustDemoOnesaVhlAccess", "outcome" to "0") +
-              newborn.narrowed("patient"),
+            mapOf("_profile" to "$DESIGN/TrustDemoOnesaVhlAccess", "outcome" to "0") + onesaOwn,
           ),
           anyFound(),
         ),
