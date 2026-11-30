@@ -16,7 +16,9 @@
 package dev.ohs.trustdemo.control
 
 import dev.ohs.fhir.model.r4.Bundle
+import dev.ohs.fhir.model.r4.Enumeration
 import dev.ohs.fhir.model.r4.Resource
+import dev.ohs.fhir.model.r4.Uri
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.request.bearerAuth
@@ -70,6 +72,26 @@ class FhirServer(
 
   suspend fun transaction(bundle: Bundle): Bundle =
     decode(call(HttpMethod.Post, baseUrl, body = encode(bundle)))
+
+  /** Deletes the records at [references], such as `Patient/abc`, in one transaction. */
+  suspend fun deleteAll(references: List<String>) {
+    if (references.isEmpty()) return
+    transaction(
+      Bundle(
+        type = Enumeration(value = Bundle.BundleType.Transaction),
+        entry =
+          references.map {
+            Bundle.Entry(
+              request =
+                Bundle.Entry.Request(
+                  method = Enumeration(value = Bundle.HTTPVerb.Delete),
+                  url = Uri(value = it),
+                )
+            )
+          },
+      )
+    )
+  }
 
   suspend fun update(resource: Resource): Resource =
     decode(

@@ -83,7 +83,7 @@ private class Stack(env: StackEnv, envFile: Path) {
       urls.keycloakAdmin,
       env.optional("KEYCLOAK_REALM") ?: "onesa",
       env.optional("CLI_CLIENT_ID") ?: "trust-demo-cli",
-      env.require("TRUSTDEMO_CLI_CLIENT_SECRET"),
+      env.require(CLI_CLIENT_SECRET),
       serverEngine(),
     )
   }
@@ -95,6 +95,8 @@ private class Stack(env: StackEnv, envFile: Path) {
       serverEngine(),
     )
 }
+
+private const val CLI_CLIENT_SECRET = "TRUSTDEMO_CLI_CLIENT_SECRET"
 
 // Seeding a freshly started server takes longer than CIO's 15-second default request timeout.
 internal fun serverEngine() = CIO.create { requestTimeout = 900_000 }
@@ -127,14 +129,24 @@ abstract class NewbornCommand(name: String) : StackCommand(name) {
 
 class ResetCommand : StackCommand("reset") {
   private val beforeJ1 by option("--before-j1", help = "Leave Somsak not yet entered").flag()
+  private val group by
+    option("--group", help = "Reset only codelab group N, leaving the rest untouched").int()
 
   override fun help(context: Context) =
     "Put both countries' servers into the story's starting state, Somsak registered."
 
   override fun run() = runBlocking {
+    if (beforeJ1 && group != null) {
+      throw UsageError("--before-j1 resets the default demo, not a group")
+    }
     val env = StackEnv.load(stackEnv)
     val stack = Stack(env, stackEnv)
     val secrets = stack.secretsDir
+    val codelab = group?.let(::CodelabGroup)
+    val groups =
+      if (codelab != null || !env.optional(CLI_CLIENT_SECRET).isNullOrBlank()) {
+        codelabGroups(env, stack)
+      } else null
     Reset(
         stack.onesa,
         stack.kesaro,
@@ -142,10 +154,15 @@ class ResetCommand : StackCommand("reset") {
         secrets,
         stack.watchPort,
         stack.clientOrigin,
+        groups,
       )
-      .run(LocalDate.now(), beforeJ1)
+      .run(LocalDate.now(), beforeJ1, codelab)
     echo(
-      "Reset HAPI at ${stack.hapiUrl} and Medplum at ${stack.medplumUrl}; clinic certificate in $secrets"
+      if (codelab != null) {
+        "Reset group ${codelab.number} on HAPI at ${stack.hapiUrl} and Medplum at ${stack.medplumUrl}"
+      } else {
+        "Reset HAPI at ${stack.hapiUrl} and Medplum at ${stack.medplumUrl}; clinic certificate in $secrets"
+      }
     )
   }
 }
@@ -274,6 +291,8 @@ class FamilyCommand : CliktCommand(name = "family") {
 class FamilyAddCommand : StackCommand("add") {
   private val patient by option("--patient", help = "The parent's Patient id on Onesa").required()
   private val username by option("--username", help = "The new login's name").required()
+  private val group by
+    option("--group", help = "Tag the login with codelab group N, so its reset deletes it").int()
 
   override fun help(context: Context) =
     "Create a family login for a registered parent, with the demo's shared password."
@@ -283,7 +302,7 @@ class FamilyAddCommand : StackCommand("add") {
     val stack = Stack(env, stackEnv)
     val login =
       Families(stack.onesa, stack.keycloak, env.require("TRUSTDEMO_USER_PASSWORD"))
-        .add(patient, username)
+        .add(patient, username, group?.let(::CodelabGroup))
     echo("Created ${login.username} for ${login.patient}; the wallet will open ${login.household}.")
     echo("It signs in with the shared demo password, TRUSTDEMO_USER_PASSWORD.")
   }

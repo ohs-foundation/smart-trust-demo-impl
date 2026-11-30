@@ -15,6 +15,7 @@
  */
 package dev.ohs.trustdemo.control
 
+import com.github.ajalt.clikt.core.UsageError
 import dev.ohs.fhir.model.r4.Bundle
 import dev.ohs.fhir.model.r4.Resource
 import dev.ohs.fhir.model.r4.Subscription
@@ -32,14 +33,17 @@ import kotlin.io.path.name
 import kotlin.io.path.readText
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 
 class FakeHapi {
   val stored = mutableMapOf<String, Resource>()
@@ -76,6 +80,92 @@ class FakeHapi {
 
 private const val WATCH_PORT = 18090
 private const val CLIENT_ORIGIN = "http://client.test:8480"
+private val MEDPLUM_STORY_TYPES =
+  listOf("Patient", "Immunization", "DocumentReference", "Provenance", "AuditEvent")
+
+/** The default demo and its codelab groups on one HAPI, one Medplum and one Keycloak. */
+private class Codelab {
+  val hapi = FakeStoryHapi()
+  val medplum = FakeMedplum()
+  val keycloak =
+    FakeKeycloak(listOf("vilay", "bounmy").map { buildJsonObject { put("username", it) } })
+  val groups =
+    CodelabGroups(
+      hapi.server,
+      medplum.admin,
+      GroupLogins(hapi.server, keycloak.admin, "pw"),
+      keycloak.admin,
+      "pw",
+    )
+  val families = Families(hapi.server, keycloak.admin, "pw")
+  val reset =
+    Reset(
+      hapi.server,
+      medplum.admin,
+      "pw",
+      createTempDirectory(),
+      WATCH_PORT,
+      CLIENT_ORIGIN,
+      groups,
+    )
+
+  fun registerHousehold(group: CodelabGroup?) {
+    fun id(base: String) = group?.id(base) ?: base
+    val facility = (group?.let(Scope::of) ?: Scope.default()).facility
+    listOf(
+        """{"resourceType":"Patient","id":"${id("Mother")}",
+          "managingOrganization":{"reference":"$facility"},
+          "link":[{"other":{"reference":"RelatedPerson/${id("RpMother")}"},"type":"seealso"}]}""",
+        """{"resourceType":"Patient","id":"${id("Noy")}",
+          "managingOrganization":{"reference":"$facility"}}""",
+        """{"resourceType":"RelatedPerson","id":"${id("RpMother")}",
+          "patient":{"reference":"Patient/${id("Noy")}"}}""",
+        """{"resourceType":"Group","id":"${id("House")}","type":"person","actual":true,
+          "managingEntity":{"reference":"RelatedPerson/${id("RpMother")}"},
+          "member":[{"entity":{"reference":"Patient/${id("Mother")}"}},
+            {"entity":{"reference":"Patient/${id("Noy")}"}}]}""",
+        """{"resourceType":"QuestionnaireResponse","id":"${id("Registration")}","status":"completed",
+          "subject":{"reference":"Patient/${id("Noy")}"}}""",
+        """{"resourceType":"Immunization","id":"${id("Dose")}","status":"completed",
+          "vaccineCode":{"text":"BCG"},"occurrenceDateTime":"2026-10-26",
+          "patient":{"reference":"Patient/${id("Noy")}"}}""",
+        """{"resourceType":"Provenance","id":"${id("DoseProvenance")}",
+          "recorded":"2026-10-26T09:00:00Z","agent":[{"who":{"display":"Vilay"}}],
+          "target":[{"reference":"Immunization/${id("Dose")}"}]}""",
+      )
+      .map { Json.parseToJsonElement(it).jsonObject }
+      .forEach { hapi.stored["${it.type()}/${it.text("id")}"] = it }
+  }
+
+  suspend fun fileReceipt(group: CodelabGroup?) {
+    val project = medplum.stored.keys.single { it.startsWith("Project/") }.substringAfter('/')
+    val clinic = medplum.admin.accounts(group).last()
+    val id = group?.id("Receipt") ?: "Receipt"
+    medplum.stored["DocumentReference/$id"] =
+      Json.parseToJsonElement(
+          """{"resourceType":"DocumentReference","id":"$id","status":"current",
+            "meta":{"project":"$project","accounts":[{"reference":"$clinic"}]}}"""
+        )
+        .jsonObject
+  }
+
+  suspend fun ofGroup(record: JsonObject, group: CodelabGroup): Boolean {
+    val meta = record["meta"]?.jsonObject ?: return false
+    val accounts = medplum.admin.accounts(group)
+    return meta["tag"]?.jsonArray.orEmpty().any {
+      it.jsonObject.text("system") == GROUP_SYSTEM &&
+        it.jsonObject.text("code") == "${group.number}"
+    } || meta["accounts"]?.jsonArray.orEmpty().any { it.jsonObject.text("reference") in accounts }
+  }
+
+  suspend fun medplumOf(group: CodelabGroup): Map<String, JsonObject> =
+    medplum.stored.filter { ofGroup(it.value, group) }
+}
+
+private fun JsonObject.type() = text("resourceType")
+
+private fun JsonObject.codelabGroup() =
+  this["attributes"]?.jsonObject?.get("codelabGroup")?.jsonArray?.single()?.jsonPrimitive?.content
 
 class ResetTest {
   private val today = LocalDate.of(2026, 11, 14)
@@ -197,6 +287,112 @@ class ResetTest {
     assertEquals(Step.J1, StepEngine.currentStep(stateOf(medplum, today)))
   }
 
+  @Test
+  fun resettingOneGroupLeavesTheOthers() = runTest {
+    val one = CodelabGroup(1)
+    val two = CodelabGroup(2)
+    val codelab = Codelab()
+    codelab.reset.run(today)
+    codelab.groups.add(2, today)
+    val startOfTwo = codelab.hapi.stored.filterKeys { it.endsWith("-g2") }
+    listOf(null, one, two).forEach {
+      codelab.registerHousehold(it)
+      codelab.fileReceipt(it)
+    }
+    codelab.families.add("Mother", "nina")
+    codelab.families.add("Mother-g1", "noy1", one)
+    codelab.families.add("Mother-g2", "noy2", two)
+    codelab.hapi.stored.remove("Condition/TrustDemoBounmyHypertension-g2")
+    val hapiBefore = codelab.hapi.stored.toMap()
+    val medplumBefore = codelab.medplum.stored.toMap()
+    val medplumOfTwo = codelab.medplumOf(two)
+    val usersBefore = codelab.keycloak.users.toList()
+
+    codelab.reset.run(today, group = two)
+
+    val ofTwo = { key: String -> key.endsWith("-g2") }
+    assertEquals(
+      hapiBefore.filterKeys { !ofTwo(it) },
+      codelab.hapi.stored.filterKeys { !ofTwo(it) },
+    )
+    assertEquals(startOfTwo, codelab.hapi.stored.filterKeys(ofTwo))
+    val medplumOfTwoAfter = codelab.medplumOf(two)
+    assertEquals(
+      medplumBefore.filterKeys { it !in medplumOfTwo },
+      codelab.medplum.stored.filterKeys { it !in medplumOfTwoAfter },
+    )
+    val story = { key: String -> key.substringBefore('/') in MEDPLUM_STORY_TYPES }
+    assertEquals(
+      medplumOfTwo.filterKeys { !story(it) },
+      medplumOfTwoAfter.filterKeys { !story(it) },
+    )
+    assertEquals(
+      listOf("DocumentReference", "DocumentReference", "Immunization", "Immunization", "Patient"),
+      medplumOfTwoAfter.filterKeys(story).values.mapNotNull { it.type() }.sorted(),
+    )
+    assertTrue(
+      medplumOfTwoAfter.values.single { it.type() == "Patient" }.hasIdentifier(two.hospitalNumber)
+    )
+    assertEquals(
+      usersBefore.filter { it.codelabGroup() != "2" },
+      codelab.keycloak.users.filter { it.codelabGroup() != "2" },
+    )
+    assertEquals(
+      usersBefore.filter { it.text("username") in two.logins.values },
+      codelab.keycloak.users.filter { it.codelabGroup() == "2" },
+    )
+  }
+
+  @Test
+  fun aFullResetReseedsEveryGroup() = runTest {
+    val one = CodelabGroup(1)
+    val two = CodelabGroup(2)
+    val codelab = Codelab()
+    codelab.reset.run(today)
+    codelab.groups.add(2, today)
+    val start = codelab.hapi.stored.toMap()
+    val logins = codelab.keycloak.admin.codelabGroups()
+    listOf(null, one, two).forEach {
+      codelab.registerHousehold(it)
+      codelab.fileReceipt(it)
+    }
+    codelab.families.add("Mother-g1", "noy1", one)
+
+    codelab.reset.run(today)
+
+    assertEquals(start, codelab.hapi.stored)
+    assertEquals(logins, codelab.keycloak.admin.codelabGroups())
+    val patients = codelab.medplum.stored.values.filter { it.type() == "Patient" }
+    assertEquals(
+      listOf(HOSPITAL_NUMBER.substringAfter('|'), one.hospitalNumber, two.hospitalNumber).sorted(),
+      patients
+        .map { patient ->
+          patient.identifiers().single { it.startsWith("$HOSPITAL_NUMBER_SYSTEM|") }
+        }
+        .map { it.substringAfter('|') }
+        .sorted(),
+    )
+    assertEquals(6, codelab.medplum.stored.keys.count { it.startsWith("DocumentReference/") })
+  }
+
+  @Test
+  fun aGroupNotSetUpIsRefusedBeforeAnythingIsDeleted() = runTest {
+    val codelab = Codelab()
+    codelab.reset.run(today)
+    codelab.groups.add(1, today)
+    codelab.groups.seed(CodelabGroup(2), today)
+    val hapiBefore = codelab.hapi.stored.toMap()
+    val medplumBefore = codelab.medplum.stored.toMap()
+
+    listOf(2, 9).forEach { number ->
+      val failure =
+        assertFailsWith<UsageError> { codelab.reset.run(today, group = CodelabGroup(number)) }
+      assertEquals("Group $number is not set up — run `trust-demo groups add`", failure.message)
+    }
+    assertEquals(hapiBefore, codelab.hapi.stored)
+    assertEquals(medplumBefore, codelab.medplum.stored)
+  }
+
   private suspend fun resetInto(medplum: FakeMedplum, beforeJ1: Boolean = false): FakeMedplum {
     Reset(
         FakeHapi().server,
@@ -216,8 +412,6 @@ class ResetTest {
     val labels = expectations.getValue(Step.J1).map { it.label }
     return StoryState(resetDay, resetDay, mapOf(labels[0] to patients, labels[1] to doses))
   }
-
-  private fun JsonObject.type() = text("resourceType")
 
   private fun JsonObject.profile() =
     getValue("meta").jsonObject.getValue("profile").jsonArray.single().jsonPrimitive.content

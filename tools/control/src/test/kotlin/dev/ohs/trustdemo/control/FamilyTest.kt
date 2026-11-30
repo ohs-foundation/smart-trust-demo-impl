@@ -151,6 +151,30 @@ class FamilyTest {
     assertEquals(listOf("juma"), keycloak.usernames)
   }
 
+  @Test
+  fun aFamilyLoginAddedInAGroupCarriesIt() = runTest {
+    val keycloak = FakeKeycloak()
+    val families = Families(hapi.server, keycloak.admin, SHARED)
+
+    families.add("Mother", "nina", CodelabGroup(3))
+    families.add("Father", "juma")
+
+    assertEquals(mapOf(3 to listOf("nina")), keycloak.admin.codelabGroups())
+    assertEquals(
+      listOf("Patient/Mother", "Patient/Father"),
+      keycloak.users.map {
+        it
+          .getValue("attributes")
+          .jsonObject
+          .getValue("fhirUser")
+          .jsonArray
+          .single()
+          .jsonPrimitive
+          .content
+      },
+    )
+  }
+
   private fun relatedPerson(id: String, child: String) = buildJsonObject {
     put("resourceType", "RelatedPerson")
     put("id", id)

@@ -120,21 +120,31 @@ class MedplumAdmin(
   }
 
   /**
-   * Expunges the story types in the project, as left by earlier runs. Binary cannot be searched, so
-   * its records go with the resources that point at them.
+   * Expunges the story types in the project, as left by earlier runs, or only those filed under
+   * [accounts] (`Organization/<id>`). Binary cannot be searched, so its records go with the
+   * resources that point at them.
    */
-  suspend fun wipeStory() {
+  suspend fun wipeStory(accounts: List<String>? = null) {
     val project = project()
+    val compartments = accounts ?: listOf(null)
     STORY_TYPES.forEach { type ->
-      var rounds = 0
-      while (true) {
-        val found = search(type, "_project" to project, "_count" to PAGE)
-        if (found.isEmpty()) break
-        check(++rounds <= MAX_WIPE_ROUNDS) {
-          "$type records remain after $MAX_WIPE_ROUNDS wipe rounds"
+      compartments.forEach { account ->
+        val params =
+          listOfNotNull(
+            "_project" to project,
+            "_count" to PAGE,
+            account?.let { "_compartment" to it },
+          )
+        var rounds = 0
+        while (true) {
+          val found = search(type, *params.toTypedArray())
+          if (found.isEmpty()) break
+          check(++rounds <= MAX_WIPE_ROUNDS) {
+            "$type records remain after $MAX_WIPE_ROUNDS wipe rounds"
+          }
+          found.forEach { expunge("$type/${it.id()}") }
+          found.flatMap { it.binaryReferences() }.forEach { expunge(it) }
         }
-        found.forEach { expunge("$type/${it.id()}") }
-        found.flatMap { it.binaryReferences() }.forEach { expunge(it) }
       }
     }
   }

@@ -51,6 +51,16 @@ class CodelabGroups(
     kesaro.seedJ1(ig, ChronoUnit.DAYS.between(IG_J3, today), group)
   }
 
+  /**
+   * Puts [group] back at its start once its story is wiped: its records seeded again, its staff
+   * logins re-linked and the logins added to it deleted.
+   */
+  suspend fun reseed(group: CodelabGroup, today: LocalDate) {
+    seed(group, today)
+    logins.link(group)
+    logins.removeAdded(group)
+  }
+
   /** The groups that have logins, in number order. */
   suspend fun list(): List<CodelabGroup> =
     keycloak.codelabGroups().keys.sorted().map { CodelabGroup(it) }

@@ -16,6 +16,7 @@
 package dev.ohs.trustdemo.control
 
 import com.github.ajalt.clikt.core.CliktError
+import com.github.ajalt.clikt.core.UsageError
 import dev.ohs.fhir.model.r4.Bundle
 import dev.ohs.fhir.model.r4.Enumeration
 import dev.ohs.fhir.model.r4.Resource
@@ -39,11 +40,36 @@ internal const val WATCH_CRITERIA =
     "http://hl7.org/fhir/restful-interaction|search-type," +
     "http://hl7.org/fhir/restful-interaction|search-system"
 
+private const val PAGE = "1000"
+private const val TARGETS_PER_SEARCH = 50
+
+/** The types a codelab group's story writes on Onesa; a group reset deletes its records of each. */
+private val GROUP_STORY_TYPES =
+  StoryDates.paths.keys +
+    setOf(
+      "Patient",
+      "RelatedPerson",
+      "Group",
+      "QuestionnaireResponse",
+      "ServiceRequest",
+      "Consent",
+      "AuditEvent",
+      "Provenance",
+      "List",
+      "Task",
+      "ImmunizationRecommendation",
+      "Condition",
+      "AllergyIntolerance",
+      "MedicationStatement",
+      "Observation",
+    )
+
 /**
  * Puts both countries into the story's starting state: Somsak registered with his birth doses and
  * their printed cards (J1 done), or before J1 when [run] is asked to; his parents' own health
  * records on Onesa: Onesa's HAPI server and Taifafeki's Medplum project, and in [secretsDir] the
- * clinic certificate and the facility client's id.
+ * clinic certificate and the facility client's id. Every codelab group in [groups] is put back at
+ * its start with them, or one group alone, the rest untouched.
  */
 class Reset(
   private val onesa: FhirServer,
@@ -52,13 +78,20 @@ class Reset(
   private val secretsDir: Path,
   private val watchPort: Int,
   private val clientOrigin: String,
+  private val groups: CodelabGroups? = null,
 ) {
-  suspend fun run(today: LocalDate, beforeJ1: Boolean = false) {
+  /**
+   * Resets the default demo and every group, whose numbers are read before anything is wiped, or
+   * only [group]. [beforeJ1] leaves out the default demo's Somsak, never a group's.
+   */
+  suspend fun run(today: LocalDate, beforeJ1: Boolean = false, group: CodelabGroup? = null) {
+    if (group != null) return reset(group, today)
+    val existing = groups?.list().orEmpty()
     val ig = IgResources.all()
     kesaro.preflight()
     onesa.ping()
     onesa.expungeEverything()
-    try {
+    resumable("emptying HAPI") {
       onesa.transaction(Seed.onesaBase(ig))
       onesa.transaction(Seed.parentRecords(today))
       onesa.transaction(subscription())
@@ -68,11 +101,47 @@ class Reset(
       if (!beforeJ1) kesaro.seedJ1(ig, ChronoUnit.DAYS.between(IG_J3, today))
       writeClinicCertificate()
       writeClientId(kesaro.ensureClientApplication(clientOrigin))
+      existing.forEach { groups?.reseed(it, today) }
+    }
+  }
+
+  /**
+   * Deletes [group]'s story on both servers and seeds its start again. On Onesa that is every
+   * record about a patient of its facility, with every Provenance of those records; its facility,
+   * staff and logins, and Anan's membership on Medplum, are kept.
+   */
+  private suspend fun reset(group: CodelabGroup, today: LocalDate) {
+    val codelab = checkNotNull(groups) { "a group reset needs the codelab groups" }
+    val accounts = kesaro.findAccounts(group)
+    if (accounts == null || group !in codelab.list()) {
+      throw UsageError("Group ${group.number} is not set up — run `trust-demo groups add`")
+    }
+    val scope = Scope.of(group)
+    val story =
+      GROUP_STORY_TYPES.flatMap { onesa.searchScoped(scope, it, mapOf("_count" to PAGE)) }
+        .map { it.ref() }
+    val provenances =
+      story
+        .chunked(TARGETS_PER_SEARCH)
+        .flatMap {
+          onesa.searchAll("Provenance", mapOf("target" to it.joinToString(","), "_count" to PAGE))
+        }
+        .map { it.ref() }
+    onesa.deleteAll((story + provenances).distinct())
+    resumable("deleting group ${group.number}'s story") {
+      kesaro.wipeStory(accounts)
+      codelab.reseed(group, today)
+    }
+  }
+
+  private suspend fun resumable(after: String, steps: suspend () -> Unit) {
+    try {
+      steps()
     } catch (failure: CancellationException) {
       throw failure
     } catch (failure: Exception) {
       throw CliktError(
-        "The reset stopped after emptying HAPI — run it again (${failure.message})",
+        "The reset stopped after $after — run it again (${failure.message})",
         failure,
       )
     }

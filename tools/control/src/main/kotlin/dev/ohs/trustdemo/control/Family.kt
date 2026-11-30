@@ -44,7 +44,8 @@ class Families(
   private val keycloak: KeycloakAdmin,
   private val password: String,
 ) {
-  suspend fun add(patientId: String, username: String): FamilyLogin {
+  /** A login added for a [group]'s participants carries the group, so its reset deletes it. */
+  suspend fun add(patientId: String, username: String, group: CodelabGroup? = null): FamilyLogin {
     val patient =
       onesa.search("Patient", mapOf("_id" to patientId)).firstOrNull()
         ?: throw CliktError("Patient/$patientId is not on Onesa — register the household first")
@@ -55,7 +56,7 @@ class Families(
     keycloak.loginsFor("Patient/$patientId").firstOrNull()?.let {
       throw CliktError("Patient/$patientId already signs in as $it")
     }
-    keycloak.create(user(username, patientId, patient.fields()))
+    keycloak.create(user(username, patientId, patient.fields(), group))
     return FamilyLogin(username, "Patient/$patientId", household)
   }
 
@@ -94,34 +95,38 @@ class Families(
     )
   }
 
-  private fun user(username: String, patientId: String, patient: JsonObject) = buildJsonObject {
-    val name = patient["name"]?.jsonArray?.firstOrNull()?.jsonObject
-    put("username", username)
-    put("enabled", true)
-    put("emailVerified", true)
-    put(
-      "firstName",
-      name?.get("given")?.jsonArray?.firstOrNull()?.let { (it as JsonPrimitive).content }
-        ?: username,
-    )
-    put("lastName", name?.text("family") ?: "(TEST ONLY)")
-    put("email", "$username@$EMAIL_DOMAIN")
-    put(
-      "attributes",
-      buildJsonObject { put("fhirUser", JsonArray(listOf(JsonPrimitive("Patient/$patientId")))) },
-    )
-    put("groups", buildJsonArray { add(JsonPrimitive(FAMILY_GROUP)) })
-    put(
-      "credentials",
-      buildJsonArray {
-        add(
-          buildJsonObject {
-            put("type", "password")
-            put("value", password)
-            put("temporary", false)
-          }
-        )
-      },
-    )
-  }
+  private fun user(username: String, patientId: String, patient: JsonObject, group: CodelabGroup?) =
+    buildJsonObject {
+      val name = patient["name"]?.jsonArray?.firstOrNull()?.jsonObject
+      put("username", username)
+      put("enabled", true)
+      put("emailVerified", true)
+      put(
+        "firstName",
+        name?.get("given")?.jsonArray?.firstOrNull()?.let { (it as JsonPrimitive).content }
+          ?: username,
+      )
+      put("lastName", name?.text("family") ?: "(TEST ONLY)")
+      put("email", "$username@$EMAIL_DOMAIN")
+      put(
+        "attributes",
+        buildJsonObject {
+          put("fhirUser", JsonArray(listOf(JsonPrimitive("Patient/$patientId"))))
+          group?.let { put("codelabGroup", JsonArray(listOf(JsonPrimitive("${it.number}")))) }
+        },
+      )
+      put("groups", buildJsonArray { add(JsonPrimitive(FAMILY_GROUP)) })
+      put(
+        "credentials",
+        buildJsonArray {
+          add(
+            buildJsonObject {
+              put("type", "password")
+              put("value", password)
+              put("temporary", false)
+            }
+          )
+        },
+      )
+    }
 }

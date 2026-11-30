@@ -32,9 +32,9 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 
 /**
- * A just-enough HAPI: records by type and id, with search, update and transaction create. Like
- * HAPI, search follows chained references and matches names by prefix; it refuses a parameter it
- * cannot evaluate rather than ignore it.
+ * A just-enough HAPI: records by type and id, with search, update, expunge, and transaction create
+ * and delete. Like HAPI, search follows chained references and matches names by prefix; it refuses
+ * a parameter it cannot evaluate rather than ignore it.
  */
 class FakeStoryHapi(records: List<JsonObject> = emptyList()) {
   val stored = records.associateBy { "${it.text("resourceType")}/${it.text("id")}" }.toMutableMap()
@@ -49,15 +49,23 @@ class FakeStoryHapi(records: List<JsonObject> = emptyList()) {
         stored["${parts[0]}/${parts[1]}"] = Json.parseToJsonElement(body).jsonObject
         respond(body, headers = fhirJson)
       }
+      request.method == HttpMethod.Post && parts[0] == "\$expunge" -> {
+        stored.clear()
+        respond("{}", headers = fhirJson)
+      }
       request.method == HttpMethod.Post -> {
         Json.parseToJsonElement(body).jsonObject.getValue("entry").jsonArray.forEach {
           val entry = it.jsonObject
-          val resource = entry.getValue("resource").jsonObject
-          val put = entry.getValue("request").jsonObject.text("method") == "PUT"
-          val key =
-            if (put) entry.getValue("request").jsonObject.text("url")!!
-            else "${resource.text("resourceType")}/${UUID.randomUUID()}"
-          stored[key] = JsonObject(resource + ("id" to JsonPrimitive(key.substringAfter('/'))))
+          val call = entry.getValue("request").jsonObject
+          if (call.text("method") == "DELETE") {
+            checkNotNull(stored.remove(call.text("url"))) { "404: no ${call.text("url")}" }
+          } else {
+            val resource = entry.getValue("resource").jsonObject
+            val key =
+              if (call.text("method") == "PUT") call.text("url")!!
+              else "${resource.text("resourceType")}/${UUID.randomUUID()}"
+            stored[key] = JsonObject(resource + ("id" to JsonPrimitive(key.substringAfter('/'))))
+          }
         }
         respond("""{"resourceType":"Bundle","type":"transaction-response"}""", headers = fhirJson)
       }
@@ -102,6 +110,7 @@ class FakeStoryHapi(records: List<JsonObject> = emptyList()) {
       "identifier" -> identifiers().any { it in values }
       "patient" -> patients().any { it.removePrefix("Patient/") in values }
       "subject" -> references("subject").any { it in values }
+      "target" -> references("target").any { it in values }
       "organization" -> text("managingOrganization", "reference") in values
       "managing-entity" -> text("managingEntity", "reference") in values
       "member" -> value in members()
@@ -170,6 +179,9 @@ class FakeStoryHapi(records: List<JsonObject> = emptyList()) {
         "List" to "subject",
         "Task" to "for",
         "Provenance" to "target",
+        "Condition" to "subject",
+        "MedicationStatement" to "subject",
+        "Observation" to "subject",
       )
   }
 }
