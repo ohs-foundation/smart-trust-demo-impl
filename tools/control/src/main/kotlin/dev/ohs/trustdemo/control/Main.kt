@@ -30,6 +30,7 @@ import com.github.ajalt.clikt.parameters.options.default
 import com.github.ajalt.clikt.parameters.options.flag
 import com.github.ajalt.clikt.parameters.options.option
 import com.github.ajalt.clikt.parameters.options.required
+import com.github.ajalt.clikt.parameters.types.int
 import com.github.ajalt.clikt.parameters.types.path
 import com.github.ajalt.mordant.input.interactiveSelectList
 import com.github.ajalt.mordant.terminal.YesNoPrompt
@@ -261,6 +262,46 @@ class FamilyAddCommand : StackCommand("add") {
   }
 }
 
+class GroupsCommand : CliktCommand(name = "groups") {
+  override fun help(context: Context) = "Manage the numbered codelab groups."
+
+  override fun run() = Unit
+}
+
+private fun codelabGroups(env: StackEnv, stack: Stack): CodelabGroups {
+  val password = env.require("TRUSTDEMO_USER_PASSWORD")
+  return CodelabGroups(
+    stack.onesa,
+    stack.kesaro,
+    GroupLogins(stack.onesa, stack.keycloak, password),
+    stack.keycloak,
+    password,
+  )
+}
+
+class GroupsAddCommand : StackCommand("add") {
+  private val count by argument(help = "How many groups to add").int()
+
+  override fun help(context: Context) =
+    "Add numbered copies of the demo's cast, each with its own logins."
+
+  override fun run() = runBlocking {
+    val env = StackEnv.load(stackEnv)
+    val made = codelabGroups(env, Stack(env, stackEnv)).add(count, LocalDate.now())
+    echo("Added group(s) ${made.joinToString(", ")}")
+    made.forEach { echo(CodelabGroup(it).describe()) }
+  }
+}
+
+class GroupsListCommand : StackCommand("list") {
+  override fun help(context: Context) = "List the codelab groups and their logins."
+
+  override fun run() = runBlocking {
+    val env = StackEnv.load(stackEnv)
+    codelabGroups(env, Stack(env, stackEnv)).list().forEach { echo(it.describe()) }
+  }
+}
+
 fun trustDemo() =
   TrustDemo()
     .subcommands(
@@ -272,6 +313,7 @@ fun trustDemo() =
       InspectCommand(),
       TimeCommand().subcommands(MoveCommand(), ExpireConsentsCommand()),
       FamilyCommand().subcommands(FamilyAddCommand()),
+      GroupsCommand().subcommands(GroupsAddCommand(), GroupsListCommand()),
       ApkLinkCommand(),
     )
 
