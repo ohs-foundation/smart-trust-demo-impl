@@ -32,12 +32,14 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 
 /**
- * A just-enough HAPI: records by type and id, with search, update, expunge, and transaction create
- * and delete. Like HAPI, search follows chained references and matches names by prefix; it refuses
- * a parameter it cannot evaluate rather than ignore it.
+ * A just-enough HAPI: records by type and id, with search, update, expunge, transaction create and
+ * delete, and batch delete answering each entry; a delete of a record in [refusedDeletes] is
+ * answered 409. Like HAPI, search follows chained references and matches names by prefix; it
+ * refuses a parameter it cannot evaluate rather than ignore it.
  */
 class FakeStoryHapi(records: List<JsonObject> = emptyList()) {
   val stored = records.associateBy { "${it.text("resourceType")}/${it.text("id")}" }.toMutableMap()
+  val refusedDeletes = mutableSetOf<String>()
 
   private val engine = MockEngine { request ->
     val parts = request.url.encodedPath.removePrefix("/fhir").trim('/').split('/')
@@ -52,6 +54,23 @@ class FakeStoryHapi(records: List<JsonObject> = emptyList()) {
       request.method == HttpMethod.Post && parts[0] == "\$expunge" -> {
         stored.clear()
         respond("{}", headers = fhirJson)
+      }
+      request.method == HttpMethod.Post &&
+        Json.parseToJsonElement(body).jsonObject.text("type") == "batch" -> {
+        val answers =
+          Json.parseToJsonElement(body).jsonObject.getValue("entry").jsonArray.map {
+            val url = it.jsonObject.getValue("request").jsonObject.text("url")!!
+            when {
+              url in refusedDeletes -> "409 Conflict"
+              stored.remove(url) == null -> "404 Not Found"
+              else -> "204 No Content"
+            }
+          }
+        val entries = answers.joinToString(",") { """{"response":{"status":"$it"}}""" }
+        respond(
+          """{"resourceType":"Bundle","type":"batch-response","entry":[$entries]}""",
+          headers = fhirJson,
+        )
       }
       request.method == HttpMethod.Post -> {
         Json.parseToJsonElement(body).jsonObject.getValue("entry").jsonArray.forEach {

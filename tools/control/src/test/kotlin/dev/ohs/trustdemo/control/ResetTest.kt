@@ -15,6 +15,7 @@
  */
 package dev.ohs.trustdemo.control
 
+import com.github.ajalt.clikt.core.CliktError
 import com.github.ajalt.clikt.core.UsageError
 import dev.ohs.fhir.model.r4.Bundle
 import dev.ohs.fhir.model.r4.Resource
@@ -423,6 +424,24 @@ class ResetTest {
       assertEquals("Group $number is not set up — run `trust-demo groups add`", failure.message)
     }
     assertEquals(hapiBefore, codelab.hapi.stored)
+    assertEquals(medplumBefore, codelab.medplum.stored)
+  }
+
+  @Test
+  fun aDeleteHapiRefusesStopsTheGroupResetBeforeItReseeds() = runTest {
+    val two = CodelabGroup(2)
+    val codelab = Codelab()
+    codelab.reset.run(today)
+    codelab.groups.add(2, today)
+    codelab.registerHousehold(two)
+    val child = "Patient/${two.id("Noy")}"
+    codelab.hapi.refusedDeletes += child
+    val medplumBefore = codelab.medplum.stored.toMap()
+
+    val failure = assertFailsWith<CliktError> { codelab.reset.run(today, group = two) }
+
+    assertTrue(child in failure.message.orEmpty(), failure.message)
+    assertTrue(child in codelab.hapi.stored)
     assertEquals(medplumBefore, codelab.medplum.stored)
   }
 

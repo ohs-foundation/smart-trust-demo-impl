@@ -15,6 +15,7 @@
  */
 package dev.ohs.trustdemo.control
 
+import com.github.ajalt.clikt.core.CliktError
 import dev.ohs.fhir.model.r4.Bundle
 import dev.ohs.fhir.model.r4.Enumeration
 import dev.ohs.fhir.model.r4.Resource
@@ -73,24 +74,39 @@ class FhirServer(
   suspend fun transaction(bundle: Bundle): Bundle =
     decode(call(HttpMethod.Post, baseUrl, body = encode(bundle)))
 
-  /** Deletes the records at [references], such as `Patient/abc`, in one transaction. */
+  /**
+   * Deletes the records at [references], such as `Patient/abc`, in one batch, failing on any it
+   * kept. Not a transaction: HAPI answers 409 to one deleting a household's linked records
+   * together, while it deletes each of them alone.
+   */
   suspend fun deleteAll(references: List<String>) {
     if (references.isEmpty()) return
-    transaction(
-      Bundle(
-        type = Enumeration(value = Bundle.BundleType.Transaction),
-        entry =
-          references.map {
-            Bundle.Entry(
-              request =
-                Bundle.Entry.Request(
-                  method = Enumeration(value = Bundle.HTTPVerb.Delete),
-                  url = Uri(value = it),
-                )
-            )
-          },
+    val answers =
+      transaction(
+        Bundle(
+          type = Enumeration(value = Bundle.BundleType.Batch),
+          entry =
+            references.map {
+              Bundle.Entry(
+                request =
+                  Bundle.Entry.Request(
+                    method = Enumeration(value = Bundle.HTTPVerb.Delete),
+                    url = Uri(value = it),
+                  )
+              )
+            },
+        )
       )
-    )
+    val kept =
+      references.zip(answers.entry.map { it.response?.status?.value.orEmpty() }).filterNot {
+        (_, status) ->
+        status.take(3) in setOf("200", "204", "404", "410")
+      }
+    if (kept.isNotEmpty()) {
+      throw CliktError(
+        "HAPI kept ${kept.joinToString { (reference, status) -> "$reference ($status)" }}"
+      )
+    }
   }
 
   suspend fun update(resource: Resource): Resource =
