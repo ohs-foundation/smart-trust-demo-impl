@@ -25,8 +25,8 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 
-private const val FAMILY_GROUP = "/Trust demo family"
-private const val EMAIL_DOMAIN = "trust-demo.example"
+internal const val FAMILY_GROUP = "/Trust demo family"
+internal const val EMAIL_DOMAIN = "trust-demo.example"
 
 /** A family login just created; it signs in with the demo's shared password. */
 data class FamilyLogin(val username: String, val patient: String, val household: String)
