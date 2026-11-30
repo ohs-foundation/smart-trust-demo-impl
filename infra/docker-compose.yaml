@@ -293,6 +293,8 @@ services:
     environment:
       - SUPERSET_SECRET_KEY=${SUPERSET_SECRET_KEY}
       - SQLALCHEMY_DATABASE_URI=postgresql+psycopg2://postgres:${POSTGRES_ADMIN_PASSWORD}@postgres-analytics:5432/superset
+      - SUPERSET_ADMIN_USERNAME=${SUPERSET_ADMIN_USERNAME:-admin}
+      - SUPERSET_ADMIN_PASSWORD=${SUPERSET_ADMIN_PASSWORD}
     volumes:
       - superset_home:/app/superset_home
       - ./data-pipes/superset/superset_config.py:/app/pythonpath/superset_config.py:ro
@@ -304,13 +306,13 @@ services:
         uv pip install --quiet --python /app/.venv/bin/python psycopg2-binary==2.9.10 &&
         superset db upgrade &&
         superset fab create-admin \
-          --username ${SUPERSET_ADMIN_USERNAME:-admin} \
+          --username "$$SUPERSET_ADMIN_USERNAME" \
           --firstname OHS \
           --lastname Admin \
           --email admin@ohs.local \
-          --password ${SUPERSET_ADMIN_PASSWORD} || true &&
+          --password "$$SUPERSET_ADMIN_PASSWORD" || true &&
         superset init &&
-        gunicorn --bind 0.0.0.0:8088 --workers 2 --timeout 120 'superset.app:create_app()'
+        exec gunicorn --bind 0.0.0.0:8088 --workers 2 --timeout 120 'superset.app:create_app()'
     networks: [fhir_net]
 
 networks:

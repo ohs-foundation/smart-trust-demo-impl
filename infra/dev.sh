@@ -343,25 +343,45 @@ cmd_status() {
 }
 
 # The pipeline's sink tables must exist before Superset can read a virtual dataset's columns.
+# Superset reads them as a read-only role: a dashboard login can send its own SQL expressions.
 cmd_dashboard() {
     check_prerequisites
     require_env_file
     load_env
-    local pipeline="http://127.0.0.1:${PIPELINE_PORT:-8090}" waited=0
-    info "Starting a full pipeline run..."
-    curl -fsS -X POST "$pipeline/run?runMode=FULL" >/dev/null \
-        || error "The pipeline controller at $pipeline started no run. Is the stack up with --pipes?"
-    sleep 5
-    while curl -fsS "$pipeline/status" | grep -q '"RUNNING"'; do
-        waited=$(( waited + 5 ))
-        (( waited < 600 )) || error "The pipeline run is still going after 10 minutes."
+    local reader="${ANALYTICS_READER_PASSWORD:?ANALYTICS_READER_PASSWORD is unset in .env}"
+    [[ "$reader" != *"'"* ]] || error "ANALYTICS_READER_PASSWORD may not contain a single quote."
+    info "Granting Superset's read-only role..."
+    printf '%s\n' \
+        "DO \$\$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'dashboard_reader') THEN CREATE ROLE dashboard_reader; END IF; END \$\$;" \
+        "ALTER ROLE dashboard_reader WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD '${reader}';" \
+        "GRANT CONNECT ON DATABASE analytics TO dashboard_reader;" \
+        "GRANT USAGE ON SCHEMA public TO dashboard_reader;" \
+        "GRANT SELECT ON ALL TABLES IN SCHEMA public TO dashboard_reader;" \
+        "ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT SELECT ON TABLES TO dashboard_reader;" \
+        | docker exec -i ohs-postgres-analytics psql -q -U postgres -d analytics -v ON_ERROR_STOP=1 >/dev/null
+    local mode
+    for mode in FULL VIEWS; do
+        pipeline_idle
+        info "Running the pipeline ($mode)..."
+        curl -fsS -X POST "http://127.0.0.1:${PIPELINE_PORT:-8090}/run?runMode=$mode" >/dev/null \
+            || error "The pipeline controller started no $mode run. Is the stack up with --pipes?"
         sleep 5
+        pipeline_idle
     done
     info "Building the dashboard in Superset..."
-    ANALYTICS_URI="postgresql+psycopg2://postgres:${POSTGRES_ADMIN_PASSWORD}@postgres-analytics:5432/analytics" \
+    ANALYTICS_URI="postgresql+psycopg2://dashboard_reader:${reader}@postgres-analytics:5432/analytics" \
         VIEWER_PASSWORD="${TRUSTDEMO_USER_PASSWORD:?TRUSTDEMO_USER_PASSWORD is unset in .env}" \
         docker exec -i -e ANALYTICS_URI -e VIEWER_PASSWORD ohs-superset python - \
         < "$SCRIPT_DIR/data-pipes/superset/dashboard.py"
+}
+
+pipeline_idle() {
+    local waited=0 status
+    while status="$(curl -fsS "http://127.0.0.1:${PIPELINE_PORT:-8090}/status")" && [[ "$status" == *'"RUNNING"'* ]]; do
+        waited=$(( waited + 5 ))
+        (( waited < 600 )) || error "The pipeline is still running after 10 minutes."
+        sleep 5
+    done
 }
 
 cmd_render() {
