@@ -342,6 +342,28 @@ cmd_status() {
     compose ps
 }
 
+# The pipeline's sink tables must exist before Superset can read a virtual dataset's columns.
+cmd_dashboard() {
+    check_prerequisites
+    require_env_file
+    load_env
+    local pipeline="http://127.0.0.1:${PIPELINE_PORT:-8090}" waited=0
+    info "Starting a full pipeline run..."
+    curl -fsS -X POST "$pipeline/run?runMode=FULL" >/dev/null \
+        || error "The pipeline controller at $pipeline started no run. Is the stack up with --pipes?"
+    sleep 5
+    while curl -fsS "$pipeline/status" | grep -q '"RUNNING"'; do
+        waited=$(( waited + 5 ))
+        (( waited < 600 )) || error "The pipeline run is still going after 10 minutes."
+        sleep 5
+    done
+    info "Building the dashboard in Superset..."
+    ANALYTICS_URI="postgresql+psycopg2://postgres:${POSTGRES_ADMIN_PASSWORD}@postgres-analytics:5432/analytics" \
+        VIEWER_PASSWORD="${TRUSTDEMO_USER_PASSWORD:?TRUSTDEMO_USER_PASSWORD is unset in .env}" \
+        docker exec -i -e ANALYTICS_URI -e VIEWER_PASSWORD ohs-superset python - \
+        < "$SCRIPT_DIR/data-pipes/superset/dashboard.py"
+}
+
 cmd_render() {
     check_prerequisites
     render_templates
@@ -484,6 +506,8 @@ Commands:
                               --pipes      adds the analytics pipeline + Superset
                               --taifafeki  adds Medplum and the facility client
                               --pull       pulls from REGISTRY instead of building
+  dashboard                   Run the pipeline once and build the Superset dashboard
+                              (needs the stack up with --pipes)
   push [tag] [image...]       Build the demo's images (all four, or those named) and push
                               them to REGISTRY as the git SHA (or tag) and latest
   down                        Stop all running services
@@ -510,6 +534,7 @@ main() {
         nginx)    cmd_nginx ;;
         up)       cmd_up "$@" ;;
         push)     cmd_push "$@" ;;
+        dashboard) cmd_dashboard ;;
         down)     cmd_down ;;
         reset)    cmd_reset ;;
         logs)     cmd_logs "$@" ;;

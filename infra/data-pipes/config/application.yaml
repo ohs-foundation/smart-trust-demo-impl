@@ -6,15 +6,18 @@ fhirdata:
   dwhRootPrefix: "/dwh/controller_DWH"
   generateParquetFiles: true
 
-  # Nightly incremental sync at midnight; purge old snapshots at 00:30
-  incrementalSchedule: "0 0 * * * *"
+  # Incremental sync every 15 minutes; purge old snapshots hourly at :30
+  incrementalSchedule: "0 */15 * * * *"
   purgeSchedule: "0 30 * * * *"
   numOfDwhSnapshotsToRetain: 2
 
-  # OHS 12-resource scope
-  resourceList: "Patient,Practitioner,Location,Group,RelatedPerson,Encounter,Condition,Observation,CarePlan,Task,QuestionnaireResponse,Immunization"
+  # Only what the dashboard charts, to keep runs light on the one VM
+  resourceList: "Patient,Organization,Immunization,Consent,AuditEvent"
 
-  numThreads: 4
+  numThreads: 1
+
+  # A full run (trust-demo reset starts one) rebuilds the tables, so deleted records drop out
+  recreateSinkTables: true
   autoGenerateFlinkConfiguration: true
   fhirVersion: "R4"
   structureDefinitionsPath: "classpath:/r4-us-core-definitions"

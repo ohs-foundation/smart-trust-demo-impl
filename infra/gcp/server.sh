@@ -33,6 +33,7 @@ Usage: $0 <command>
                        registry access and the APK short links' folder, and copy infra/.env up
   nginx                ./dev.sh nginx: host vhosts and one certificate per name
   up [flags]           ./dev.sh up --pull [flags], e.g. --taifafeki --pipes
+  dashboard            ./dev.sh dashboard: a pipeline run, then the Superset dashboard
   cli                  build trust-demo here and ship it to the server
   trust-demo <args>    run the CLI on the server against infra/.env
   check                stack/check.sh infra/.env on the server
@@ -60,6 +61,7 @@ case "${1:-}" in
         remote "cd $checkout/infra && chmod 600 .env && sed -i 's|^GATEWAY_PLUGIN_DIR=.*|GATEWAY_PLUGIN_DIR=/tmp|; /^HOST_UID=/d; /^HOST_GID=/d' .env && printf 'HOST_UID=%s\nHOST_GID=%s\n' \$(id -u) \$(id -g) >> .env"
         ;;
     nginx) remote "cd $checkout/infra && ./dev.sh nginx" ;;
+    dashboard) remote "cd $checkout/infra && ./dev.sh dashboard" ;;
     up)
         shift
         remote "cd $checkout/infra && ./dev.sh up --pull $*"
@@ -90,6 +92,7 @@ case "${1:-}" in
         probe "Medplum" "https://$(host_of MEDPLUM_HOST)/healthcheck" 200
         probe "Taifafeki client" "https://$(host_of CLIENT_HOST)/" 200
         probe "web portal" "https://$(host_of WEB_HOST)/" 200
+        [[ -z "$(env_value SUPERSET_HOST)" ]] || probe "dashboard" "https://$(host_of SUPERSET_HOST)/health" 200
         for name in KEYCLOAK_HOST GATEWAY_HOST WEB_HOST VHL_HOST TRUST_HOST MEDPLUM_HOST CLIENT_HOST; do
             h="$(host_of "$name")"
             until="$(echo | openssl s_client -connect "$h:443" -servername "$h" 2>/dev/null | openssl x509 -noout -enddate 2>/dev/null | cut -d= -f2)"

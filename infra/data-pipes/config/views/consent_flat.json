@@ -1,0 +1,21 @@
+{
+  "resourceType": "http://hl7.org/fhir/uv/sql-on-fhir/StructureDefinition/ViewDefinition",
+  "text": "Consent flat view — one row per VHL share a family made",
+  "name": "consent_flat",
+  "status": "draft",
+  "resource": "Consent",
+  "fhirVersion": ["4.0"],
+  "select": [
+    {
+      "column": [
+        {"path": "getResourceKey()",                     "name": "id"},
+        {"path": "status",                               "name": "status"},
+        {"path": "dateTime",                             "name": "date_time",    "type": "dateTime"},
+        {"path": "patient.getReferenceKey(Patient)",     "name": "patient_id"},
+        {"path": "provision.period.end",                 "name": "valid_until",  "type": "dateTime"},
+        {"path": "provision.purpose.code.first()",       "name": "purpose"},
+        {"path": "meta.lastUpdated",                     "name": "last_updated", "type": "dateTime"}
+      ]
+    }
+  ]
+}

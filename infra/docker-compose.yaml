@@ -260,7 +260,7 @@ services:
     ports:
       - "127.0.0.1:${PIPELINE_PORT:-8090}:8080"
     environment:
-      - JAVA_OPTS=${PIPELINE_JAVA_OPTS:--Xms512m -Xmx4g}
+      - JAVA_OPTS=${PIPELINE_JAVA_OPTS:--Xms256m -Xmx1g}
       - FHIRDATA_FHIRSERVERURL=${PIPELINE_FHIR_SOURCE:-http://hapi-fhir:8080/fhir}
       - FHIRDATA_SINKDBCONFIGPATH=config/postgres-analytics.json
     volumes:
@@ -291,10 +291,13 @@ services:
       - SQLALCHEMY_DATABASE_URI=postgresql+psycopg2://postgres:${POSTGRES_ADMIN_PASSWORD}@postgres-analytics:5432/superset
     volumes:
       - superset_home:/app/superset_home
+      - ./data-pipes/superset/superset_config.py:/app/pythonpath/superset_config.py:ro
+    # The image carries no database driver; Superset's Docker docs add one at start.
     command:
       - sh
       - -c
       - |
+        uv pip install --quiet --python /app/.venv/bin/python psycopg2-binary==2.9.10 &&
         superset db upgrade &&
         superset fab create-admin \
           --username ${SUPERSET_ADMIN_USERNAME:-admin} \

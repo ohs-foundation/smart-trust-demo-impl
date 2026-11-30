@@ -1,0 +1,23 @@
+{
+  "resourceType": "http://hl7.org/fhir/uv/sql-on-fhir/StructureDefinition/ViewDefinition",
+  "text": "Gateway access audit (IHE BALP) — who asked for which records, when, and the outcome",
+  "name": "audit_event_flat",
+  "status": "draft",
+  "resource": "AuditEvent",
+  "fhirVersion": ["4.0"],
+  "select": [
+    {
+      "column": [
+        {"path": "getResourceKey()",                                                          "name": "id"},
+        {"path": "recorded",                                                                  "name": "recorded",     "type": "dateTime"},
+        {"path": "subtype.where(system='http://hl7.org/fhir/restful-interaction').code.first()", "name": "interaction"},
+        {"path": "action",                                                                    "name": "action"},
+        {"path": "outcome",                                                                   "name": "outcome"},
+        {"path": "agent.where(requestor = true).who.display.first()",                         "name": "login"},
+        {"path": "entity.where(role.code = '24').description.first()",                       "name": "query"},
+        {"path": "entity.what.reference.first()",                                             "name": "entity_reference"},
+        {"path": "meta.lastUpdated",                                                          "name": "last_updated", "type": "dateTime"}
+      ]
+    }
+  ]
+}
