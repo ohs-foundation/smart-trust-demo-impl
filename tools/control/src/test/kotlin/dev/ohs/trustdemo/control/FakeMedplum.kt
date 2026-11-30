@@ -145,7 +145,12 @@ class FakeMedplum {
         (metaList("accounts") + metaList("compartment")).any {
           it.jsonObject["reference"]?.jsonPrimitive?.contentOrNull == value
         }
-      "identifier" -> identifiers().any { it == value || it.substringAfter('|') == value }
+      "identifier" ->
+        identifiers().any {
+          it == value ||
+            it.substringAfter('|') == value ||
+            value.endsWith('|') && it.startsWith(value)
+        }
       else -> {
         val field = this[name]
         field?.let { (it as? JsonObject)?.get("reference") ?: it }?.jsonPrimitive?.contentOrNull ==

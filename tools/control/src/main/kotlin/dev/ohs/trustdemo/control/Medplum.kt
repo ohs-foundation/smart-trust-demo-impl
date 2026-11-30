@@ -114,6 +114,10 @@ class MedplumAdmin(
   private var token: String? = null
   private var projectId: String? = null
 
+  /** Whether Medplum holds a codelab group's organizations. */
+  suspend fun hasCodelabGroups(): Boolean =
+    search("Organization", "identifier" to "$GROUP_SYSTEM|", "_count" to "1").isNotEmpty()
+
   /** Authenticates and resolves the project, so a stack that is not ready fails before a wipe. */
   suspend fun preflight() {
     project()

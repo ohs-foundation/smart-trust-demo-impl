@@ -428,6 +428,30 @@ class ResetTest {
   }
 
   @Test
+  fun aFullResetThatCannotReachKeycloakRefusesWhileGroupsExist() = runTest {
+    val codelab = Codelab()
+    codelab.reset.run(today)
+    codelab.groups.add(1, today)
+    val hapiBefore = codelab.hapi.stored.toMap()
+    val medplumBefore = codelab.medplum.stored.toMap()
+    val withoutKeycloak =
+      Reset(
+        codelab.hapi.server,
+        codelab.medplum.admin,
+        "pw",
+        createTempDirectory(),
+        WATCH_PORT,
+        CLIENT_ORIGIN,
+      )
+
+    val failure = assertFailsWith<CliktError> { withoutKeycloak.run(today) }
+
+    assertTrue("TRUSTDEMO_CLI_CLIENT_SECRET" in failure.message.orEmpty(), failure.message)
+    assertEquals(hapiBefore, codelab.hapi.stored)
+    assertEquals(medplumBefore, codelab.medplum.stored)
+  }
+
+  @Test
   fun aDeleteHapiRefusesStopsTheGroupResetBeforeItReseeds() = runTest {
     val two = CodelabGroup(2)
     val codelab = Codelab()

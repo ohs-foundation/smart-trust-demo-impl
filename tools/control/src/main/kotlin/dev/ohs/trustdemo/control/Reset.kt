@@ -93,6 +93,12 @@ class Reset(
       reset(group, today)
       return emptyList()
     }
+    if (groups == null && kesaro.hasCodelabGroups()) {
+      throw CliktError(
+        "Medplum holds codelab groups, and without TRUSTDEMO_CLI_CLIENT_SECRET in the stack env " +
+          "the reset cannot read their logins to seed them again: set it and run the reset again"
+      )
+    }
     val (complete, incomplete) = groups?.tagged().orEmpty().entries.partition { it.value.isEmpty() }
     val ig = IgResources.all()
     kesaro.preflight()
