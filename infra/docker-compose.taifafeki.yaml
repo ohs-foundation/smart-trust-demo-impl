@@ -42,7 +42,11 @@ services:
     image: medplum/medplum-server:5.2.13
     container_name: medplum
     restart: unless-stopped
-    command: ["env"]
+    # A codelab room signs in from one IP, past Medplum's 5 sign-ins a minute per IP; the env
+    # loader reads that limit only as text, which Medplum ignores, so a file overlay sets it.
+    command: ["env,file:/usr/src/medplum/overlay.json"]
+    volumes:
+      - ./medplum/overlay.json:/usr/src/medplum/overlay.json:ro
     environment:
       MEDPLUM_PORT: 8103
       MEDPLUM_BASE_URL: https://${MEDPLUM_HOST:?set MEDPLUM_HOST in .env to the public Medplum hostname}/
