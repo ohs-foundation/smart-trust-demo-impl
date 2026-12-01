@@ -1,0 +1,11 @@
+[Unit]
+Description=Move each story whose J3b is done a year forward
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/smart-trust-demo-impl
+# Low priority on one core, so the demo's own requests stay as fast as when it is idle.
+Environment="JAVA_OPTS=-XX:TieredStopAtLevel=1 -XX:+UseSerialGC -XX:ActiveProcessorCount=1 -Xmx256m"
+Nice=19
+IOSchedulingClass=idle
+ExecStart=%h/smart-trust-demo-impl/tools/control/build/install/control/bin/trust-demo time move-ready --stack-env infra/.env

@@ -362,3 +362,34 @@ class TimeMove(
       request = Bundle.Entry.Request(method = Enumeration(value = method), url = Uri(value = url)),
     )
 }
+
+/**
+ * Lets the year pass by itself: moves to J4.0, with the year's doses, each story (the default
+ * demo's as a null group, or a codelab group's) that waits at the Year step, J3b synced and the
+ * year not yet moved. [states] reads a story.
+ */
+class ReadyMoves(
+  private val onesa: FhirServer,
+  private val kesaro: MedplumAdmin,
+  private val states: (CodelabGroup?) -> StoryStates,
+  private val clock: Clock = Clock.systemDefaultZone(),
+) {
+  /** Returns a line for each story it moved or whose move [TimeMove] refused. */
+  suspend fun move(stories: List<CodelabGroup?>): List<String> =
+    stories.mapNotNull { group ->
+      val states = states(group)
+      val state = states.state()
+      if (StepEngine.currentStep(state) != Step.YEAR || state.movedOnKesaro && state.movedOnOnesa) {
+        return@mapNotNull null
+      }
+      val whose = group?.let { "Group ${it.number}" } ?: "Default demo"
+      val move = TimeMove(states, onesa, kesaro, clock, group?.let(Scope::of) ?: Scope.default())
+      try {
+        val plan = move.plan(withYearDoses = true)
+        move.apply(plan)
+        "$whose: moved to J4.0, ${plan.changes.size} dates and ${plan.yearDoses.size} year doses"
+      } catch (refused: MoveRefused) {
+        "$whose: ${refused.message}"
+      }
+    }
+}

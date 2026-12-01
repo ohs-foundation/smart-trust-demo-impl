@@ -274,6 +274,28 @@ class MoveCommand : TimeSubcommand("move") {
   }
 }
 
+class MoveReadyCommand : StackCommand("move-ready") {
+  override fun help(context: Context) =
+    "Move the default demo and each codelab group whose story waits at the Year step to J4.0, " +
+      "with the year's doses."
+
+  override fun run() = runBlocking {
+    val env = StackEnv.load(stackEnv)
+    val stack = Stack(env, stackEnv)
+    val states = { group: CodelabGroup? ->
+      StepEngine(
+        stack.onesa,
+        stack.kesaro,
+        hospitalNumber = Newborn.somsak(group).hospitalNumber,
+        scope = group?.let(Scope::of) ?: Scope.default(),
+      )
+    }
+    ReadyMoves(stack.onesa, stack.kesaro, states)
+      .move(listOf(null) + codelabGroups(env, stack).list())
+      .forEach { echo(it) }
+  }
+}
+
 class ExpireConsentsCommand : TimeSubcommand("expire-consents") {
   override fun help(context: Context) = "End the current consents a minute ago."
 
@@ -380,7 +402,7 @@ fun trustDemo() =
       WatchCommand(),
       QrCommand(),
       InspectCommand(),
-      TimeCommand().subcommands(MoveCommand(), ExpireConsentsCommand()),
+      TimeCommand().subcommands(MoveCommand(), MoveReadyCommand(), ExpireConsentsCommand()),
       FamilyCommand().subcommands(FamilyAddCommand()),
       GroupsCommand().subcommands(GroupsAddCommand(), GroupsListCommand()),
       ApkLinkCommand(),

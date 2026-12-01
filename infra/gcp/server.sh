@@ -36,6 +36,8 @@ Usage: $0 <command>
   dashboard            ./dev.sh dashboard: a pipeline run, then the Superset dashboard
   cli                  build trust-demo here and ship it to the server
   trust-demo <args>    run the CLI on the server against infra/.env
+  auto-year on|off     every minute, move each story (default demo, codelab groups) whose J3b is
+                       done a year forward (time move-ready); turn it off outside codelabs
   check                stack/check.sh infra/.env on the server
   status               container health on the server, then every public endpoint and certificate
   ssh                  a shell on the server
@@ -74,6 +76,24 @@ case "${1:-}" in
     trust-demo)
         shift
         remote "cd $checkout && tools/control/build/install/control/bin/trust-demo $* --stack-env infra/.env"
+        ;;
+    auto-year)
+        case "${2:-}" in
+            on)
+                remote "set -e
+                    sudo loginctl enable-linger \$USER
+                    mkdir -p ~/.config/systemd/user
+                    cp $checkout/infra/gcp/trust-demo-year.service $checkout/infra/gcp/trust-demo-year.timer ~/.config/systemd/user/
+                    systemctl --user daemon-reload
+                    systemctl --user enable --now trust-demo-year.timer
+                    systemctl --user list-timers trust-demo-year.timer --no-pager"
+                ;;
+            off) remote "systemctl --user disable --now trust-demo-year.timer" ;;
+            *)
+                usage
+                exit 1
+                ;;
+        esac
         ;;
     check) remote "cd $checkout && stack/check.sh infra/.env" ;;
     status)

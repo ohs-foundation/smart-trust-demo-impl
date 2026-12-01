@@ -396,6 +396,70 @@ class TimeMoveTest {
   }
 
   @Test
+  fun onlyAStoryWaitingAtTheYearStepMovesByItself() = runTest {
+    val one = CodelabGroup(1)
+    val two = CodelabGroup(2)
+    val three = CodelabGroup(3)
+    val four = CodelabGroup(4)
+    val stories = listOf(null, one, two, three, four)
+    val (hapi, medplum, _) = world(fixtureState("steps/before-YEAR.json"), cast = stories)
+    val states =
+      mapOf(
+        null to fixtureState("steps/before-YEAR.json"),
+        one to fixtureState("steps/before-YEAR.json"),
+        two to fixtureState("steps/before-J2.json"),
+        three to fixtureState("steps/mid-J3B.json"),
+        four to fixtureState("steps/after-move.json"),
+      )
+    val before = hapi.stored.size
+    val said =
+      ReadyMoves(
+          hapi.server,
+          medplum.admin,
+          { group -> StoryStates { states.getValue(group) } },
+          now,
+        )
+        .move(stories)
+    assertEquals(
+      listOf("Default demo", "Group 1"),
+      said.map { it.substringBefore(": moved to J4.0") },
+    )
+    assertEquals(before + 8, hapi.stored.size)
+    listOf("Patient/Somsak", "Patient/${one.id("Somsak")}").forEach {
+      assertEquals("2025-11-16", hapi.stored.getValue(it).text("birthDate"))
+    }
+    listOf("Patient/TaifafekiSomsak", "Patient/${one.id("TaifafekiSomsak")}").forEach {
+      assertEquals("2025-11-16", medplum.stored.getValue(it).text("birthDate"))
+    }
+    listOf(two, three, four).forEach {
+      assertEquals(
+        "2026-09-05",
+        hapi.stored.getValue("Patient/${it.id("Somsak")}").text("birthDate"),
+      )
+    }
+  }
+
+  @Test
+  fun aRefusedGroupLeavesTheNextGroupMoving() = runTest {
+    val one = CodelabGroup(1)
+    val two = CodelabGroup(2)
+    val state = fixtureState("steps/before-YEAR.json")
+    val (hapi, medplum, _) = world(state, listOf(share), listOf(one, two), extraIn = one)
+    val said =
+      ReadyMoves(hapi.server, medplum.admin, { StoryStates { state } }, now).move(listOf(one, two))
+    assertTrue("withdraw the shares or reset first" in said.first())
+    assertTrue(said.last().startsWith("Group 2: moved to J4.0"))
+    assertEquals(
+      "2026-09-05",
+      hapi.stored.getValue("Patient/${one.id("Somsak")}").text("birthDate"),
+    )
+    assertEquals(
+      "2025-11-16",
+      hapi.stored.getValue("Patient/${two.id("Somsak")}").text("birthDate"),
+    )
+  }
+
+  @Test
   fun expireConsentsEndsActiveConsentsOneMinuteBeforeNow() = runTest {
     val (hapi, _, move) = world(fixtureState("steps/before-J41.json"))
     val before = hapi.stored.toMap()

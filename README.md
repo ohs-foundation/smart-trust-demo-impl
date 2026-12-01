@@ -147,6 +147,7 @@ The debug build trusts `stack/tls/ca.crt`, so `make stack-up` comes first. Sign 
 | `groups add <count>` / `groups list` | add numbered, walled-off copies of the cast (records on both servers, four Keycloak logins and Anan's Medplum login each; a group a failed add left half made is completed first), or list the groups with their usernames and story step; every login uses `TRUSTDEMO_USER_PASSWORD` |
 | `qr <card>` | prints a test QR (`--text` for pasting) |
 | `time move J4.0` | shifts every story date so J4.0 falls today (`--dry-run`, `--with-year-doses`) |
+| `time move-ready` | moves the default demo and each codelab group whose story waits at the Year step (J3b synced, nothing shared) to J4.0 with the year's doses; on a server, `infra/gcp/server.sh auto-year on` runs it every minute at low priority, and `off` stops it |
 | `time expire-consents` | ends the current consents a minute ago |
 
 `status`, `journeys`, `inspect` and `watch` follow Somsak unless given `--newborn <hospital number>`. A
